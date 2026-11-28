@@ -318,6 +318,11 @@ final class Explorer: ObservableObject {
 
     var waitingOnCurrentTab: Bool { waitingTab == tab.id }
 
+    /// Identity of the file area's scroll view: a new folder (or tab) gets a
+    /// fresh one, scrolled to the top. Reusing it kept the old offset, so a
+    /// short folder opened from the bottom of a long one showed up blank.
+    var scrollKey: [AnyHashable] { [tab.id, tab.location] }
+
     struct ItemGroup: Identifiable {
         let title: String
         let items: [FileItem]

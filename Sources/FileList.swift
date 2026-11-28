@@ -518,6 +518,7 @@ struct DetailsView: View {
                     .padding(.horizontal, 4)
                     .padding(.top, 2)
                 }
+                .id(ex.scrollKey)
                 .marqueeZone(ex)
                 .onChange(of: ex.tab.scrollTarget) { _, target in
                     if let t = target { withAnimation(.linear(duration: 0.08)) { proxy.scrollTo(t, anchor: .center) } }
@@ -773,6 +774,7 @@ struct IconGridView: View {
                 }
                 .padding(12)
             }
+            .id(ex.scrollKey)
             .marqueeZone(ex)
             .onChange(of: ex.tab.scrollTarget) { _, t in
                 if let t { proxy.scrollTo(t, anchor: .center) }
@@ -859,6 +861,7 @@ struct ListFlowView: View {
                 }
                 .padding(12)
             }
+            .id(ex.scrollKey)
             .marqueeZone(ex)
         }
     }
@@ -921,6 +924,7 @@ struct TilesView: View {
                 .padding(.vertical, 8)
             }
         }
+        .id(ex.scrollKey)
         .marqueeZone(ex)
     }
 }
