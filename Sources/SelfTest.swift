@@ -299,6 +299,14 @@ enum SelfTest {
         Prefs.shared.sortAscending = false
         ex.resort()
         check("sorting keeps folders first", ex.tab.items.first?.isDirectory == true)
+        func mk(_ n: String, _ dir: Bool, _ t: Double) -> FileItem {
+            FileItem(url: URL(fileURLWithPath: "/x/" + n), name: n, isDirectory: dir, isPackage: false,
+                     isHidden: false, isSymlink: false, size: 0, modified: Date(timeIntervalSince1970: t),
+                     created: Date(timeIntervalSince1970: t), ext: "")
+        }
+        let fa = mk("dir", true, 200), fb = mk("file", false, 100)
+        check("sorting by date mixes folders and files",
+              Loader.sort([fb, fa], by: .modified, ascending: true).first?.name == "file")
 
         // Cut = move
         Prefs.shared.sortKey = .name

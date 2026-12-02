@@ -462,9 +462,11 @@ enum Loader {
     }
 
     /// Windows-style natural sort: folders first, then numeric-aware name comparison.
+    /// Exception: by date folders are sorted together with files.
     static func sort(_ items: [FileItem], by key: SortKey, ascending: Bool) -> [FileItem] {
+        let mixed = key == .modified || key == .created
         let sorted = items.sorted { a, b in
-            if a.isDirectory != b.isDirectory { return a.isDirectory }
+            if !mixed && a.isDirectory != b.isDirectory { return a.isDirectory }
             let result: Bool
             switch key {
             case .name:
