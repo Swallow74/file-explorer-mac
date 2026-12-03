@@ -126,6 +126,9 @@ final class TransferQueue: ObservableObject {
         cancelLock.withLock { cancelled.insert(id) }
         if let i = jobs.firstIndex(where: { $0.id == id }), jobs[i].state == .waiting {
             jobs[i].state = .cancelled
+            // The job will never run: settle its id now, or the set grows
+            // with every cancelled-while-waiting job for the whole session.
+            cancelLock.withLock { cancelled.remove(id) }
             // A waiting job that never runs would otherwise leave its
             // completion closure — and everything it captures — in the dict.
             completion.removeValue(forKey: id)?(jobs[i])
@@ -160,6 +163,8 @@ final class TransferQueue: ObservableObject {
                 if let i = self.jobs.firstIndex(where: { $0.id == job.id }) {
                     self.jobs[i] = result
                 }
+                // Job settled: its cancel flag has no further meaning.
+                self.cancelLock.withLock { self.cancelled.remove(job.id) }
                 self.completion.removeValue(forKey: job.id)?(result)
                 self.running = false
                 self.pump()
@@ -224,7 +229,6 @@ final class TransferQueue: ObservableObject {
         job.bytesTotal = totalBytes
         job.filesTotal = totalFiles
         update(job.id) { $0.bytesTotal = totalBytes; $0.filesTotal = totalFiles }
-
         for (index, source) in job.sources.enumerated() {
             if isCancelled(job.id) { job.state = .cancelled; return job }
 
@@ -253,7 +257,10 @@ final class TransferQueue: ObservableObject {
                                                         policy: job.conflict, copySuffix: false) else {
                         job.bytesDone += perSource[index].bytes
                         job.filesDone += perSource[index].files
-                        update(job.id) { $0.bytesDone = job.bytesDone; $0.filesDone = job.filesDone }
+                        // Snapshot before escaping: the closure runs on main
+                        // while the worker keeps mutating `job` here.
+                        let done = job.bytesDone, files = job.filesDone
+                        update(job.id) { $0.bytesDone = done; $0.filesDone = files }
                         continue
                     }
                     if Transfers.sameVolume(source, destination) {
@@ -261,10 +268,12 @@ final class TransferQueue: ObservableObject {
                         job.moved.append((source, target))
                         job.bytesDone += perSource[index].bytes
                         job.filesDone += perSource[index].files
+                        let done = job.bytesDone, files = job.filesDone
+                        let name = source.lastPathComponent
                         update(job.id) {
-                            $0.bytesDone = job.bytesDone
-                            $0.filesDone = job.filesDone
-                            $0.currentName = source.lastPathComponent
+                            $0.bytesDone = done
+                            $0.filesDone = files
+                            $0.currentName = name
                         }
                     } else {
                         try copyTree(source, to: target, job: &job)
@@ -296,7 +305,8 @@ final class TransferQueue: ObservableObject {
                                                         policy: job.conflict, copySuffix: true) else {
                         job.bytesDone += perSource[index].bytes
                         job.filesDone += perSource[index].files
-                        update(job.id) { $0.bytesDone = job.bytesDone; $0.filesDone = job.filesDone }
+                        let done = job.bytesDone, files = job.filesDone
+                        update(job.id) { $0.bytesDone = done; $0.filesDone = files }
                         continue
                     }
                     var isDir: ObjCBool = false
@@ -309,10 +319,12 @@ final class TransferQueue: ObservableObject {
                         job.created.append(target)
                         job.bytesDone += perSource[index].bytes
                         job.filesDone += perSource[index].files
+                        let done = job.bytesDone, files = job.filesDone
+                        let name = source.lastPathComponent
                         update(job.id) {
-                            $0.bytesDone = job.bytesDone
-                            $0.filesDone = job.filesDone
-                            $0.currentName = source.lastPathComponent
+                            $0.bytesDone = done
+                            $0.filesDone = files
+                            $0.currentName = name
                         }
                     } else {
                         try copyTree(source, to: target, job: &job)

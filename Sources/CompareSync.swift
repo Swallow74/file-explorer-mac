@@ -227,6 +227,8 @@ struct CompareDialog: View {
     }
 
     /// One-way sync: everything missing or newer on the source goes to the target.
+    /// Files where the *target* copy is newer are left alone — copying them would
+    /// trash the newer version.
     private func sync(fromLeft: Bool) {
         guard let left = leftURL, let right = rightURL else { return }
         let source = fromLeft ? left : right
@@ -235,7 +237,12 @@ struct CompareDialog: View {
 
         var byFolder: [URL: [URL]] = [:]
         for entry in entries where entry.status == wanted || entry.status == .different {
-            if entry.status == .different && entry.isDirectory { continue }
+            if entry.status == .different {
+                if entry.isDirectory { continue }
+                guard let srcDate = fromLeft ? entry.leftModified : entry.rightModified,
+                      let dstDate = fromLeft ? entry.rightModified : entry.leftModified,
+                      srcDate > dstDate else { continue }
+            }
             let from = source.appendingPathComponent(entry.relativePath)
             guard FileManager.default.fileExists(atPath: from.path) else { continue }
             let destination = target.appendingPathComponent(entry.relativePath)
@@ -251,19 +258,28 @@ struct CompareDialog: View {
         }
 
         guard !byFolder.isEmpty else { NSSound.beep(); return }
-        for (destination, sources) in byFolder {
-            try? FileManager.default.createDirectory(at: destination,
-                                                     withIntermediateDirectories: true)
-            // Replace differing files rather than making " - Copy" duplicates.
-            for source in sources {
-                let existing = destination.appendingPathComponent(source.lastPathComponent)
-                if FileManager.default.fileExists(atPath: existing.path) {
-                    _ = Ops.trash([existing])
+        // Making the folders and trashing the replaced files touches the
+        // filesystem — network targets can stall for minutes, so keep the
+        // dialog responsive and queue the transfers once that part is done.
+        DispatchQueue.global(qos: .userInitiated).async {
+            let fm = FileManager.default
+            for (destination, sources) in byFolder {
+                try? fm.createDirectory(at: destination, withIntermediateDirectories: true)
+                // Replace differing files rather than making " - Copy" duplicates.
+                for source in sources {
+                    let existing = destination.appendingPathComponent(source.lastPathComponent)
+                    if fm.fileExists(atPath: existing.path) {
+                        _ = Ops.trash([existing])
+                    }
                 }
             }
-            TransferQueue.shared.enqueue(kind: .copy, sources: sources, to: destination)
+            DispatchQueue.main.async {
+                for (destination, sources) in byFolder {
+                    TransferQueue.shared.enqueue(kind: .copy, sources: sources, to: destination)
+                }
+                self.onClose()
+            }
         }
-        onClose()
     }
 }
 

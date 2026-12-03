@@ -346,6 +346,8 @@ enum SelfTest {
         checkCompare(root: root, sub: sub)
         checkShelf(root: root)
         checkWorkspaces(root: root, sub: sub)
+        checkWorkspaceArchiveRoundTrip(root: root)
+        checkRenameSafety(root: root)
 
         // Search runs on a background queue, so assert once it has landed.
         ex.go(to: root)
@@ -845,6 +847,41 @@ enum SelfTest {
               && model.left.currentDirectory?.path == sub.path)
         Workspaces.delete(workspace)
         check("a workspace can be deleted", !Workspaces.all.contains { $0.name == "selftest" })
+    }
+
+    private static func checkWorkspaceArchiveRoundTrip(root: URL) {
+        // An archive tab has no folder URL: the workspace must store it in an
+        // encoding that survives `|`, `%` and `/` and rebuild the same view.
+        let zip = root.appendingPathComponent("odd|na%me.zip")
+        FileManager.default.createFile(atPath: zip.path, contents: Data("PK".utf8))
+        let inner = "dir/sub|file.txt"
+        guard let model = AppState.shared.activeModel else { return }
+        model.left.openTab(.archive(zip, inner))
+        let ws = Workspaces.capture(model, named: "selftest-zip")
+        let stored = ws.leftPaths.last ?? ""
+        check("an archive tab is stored with its inner path",
+              stored.hasPrefix("zip:") && stored.contains("|"))
+        let back = Workspaces.location(for: stored)
+        check("the archive tab round-trips exactly", back == .archive(zip, inner))
+        try? FileManager.default.removeItem(at: zip)
+        check("a workspace with a gone archive opens Home, not a ghost tab",
+              Workspaces.location(for: stored) == .home)
+        Workspaces.delete(ws)
+    }
+
+    private static func checkRenameSafety(root: URL) {
+        let victim = root.appendingPathComponent("rename-victim.txt")
+        FileManager.default.createFile(atPath: victim.path, contents: Data("v".utf8))
+        var escaped = false
+        do { _ = try Ops.rename(victim, to: "x/../\(victim.lastPathComponent)") }
+        catch { escaped = true }
+        check("a rename with a path separator is rejected",
+              escaped && FileManager.default.fileExists(atPath: victim.path))
+        var dot = false
+        do { _ = try Ops.rename(victim, to: "..") } catch { dot = true }
+        check("a rename to .. is rejected", dot)
+        check("valid names pass the guard", Ops.isValidName("ok name.txt") && !Ops.isValidName("a/b"))
+        try? FileManager.default.removeItem(at: victim)
     }
 
     private static func checkRightClickRouting() {

@@ -62,13 +62,10 @@ enum RemoteServers {
                 var points: Unmanaged<CFArray>?
                 let status = NetFSMountURLSync(url as CFURL, nil, nil, nil, options, nil, &points)
                 let mounted = (points?.takeRetainedValue() as? [String])?.first.map { URL(fileURLWithPath: $0) }
-                DispatchQueue.main.async {
-                    // EEXIST: already mounted, which is as good as success.
-                    if status == 0 || status == EEXIST {
-                        completion(mounted ?? volumeMatching(url))
-                    } else {
-                        completion(nil)
-                    }
+                // Same as below: resolve matching volumes off the main thread.
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let result = status == 0 || status == EEXIST ? (mounted ?? volumeMatching(url)) : nil
+                    DispatchQueue.main.async { completion(result) }
                 }
             }
             return
@@ -76,9 +73,16 @@ enum RemoteServers {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         NSWorkspace.shared.open(url, configuration: config, completionHandler: { _, error in
-            DispatchQueue.main.async {
-                if error != nil { completion(nil); return }
-                completion(volumeMatching(url) ?? mountedVolumes().first { !before.contains($0.path) })
+            guard error == nil else {
+                DispatchQueue.main.async { completion(nil) }
+                return
+            }
+            // `volumeMatching` queries the remount URL of every mounted
+            // volume: on a network that stalls, that is minutes of blocked
+            // main thread. Resolve the mount off-main, publish on main.
+            DispatchQueue.global(qos: .userInitiated).async {
+                let mounted = volumeMatching(url) ?? mountedVolumes().first { !before.contains($0.path) }
+                DispatchQueue.main.async { completion(mounted) }
             }
         })
     }

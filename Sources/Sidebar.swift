@@ -46,44 +46,100 @@ struct NavNode: Identifiable {
 
 /// The navigation pane re-evaluates on every selection or hover change; reading
 /// each expanded folder from disk every time made large folders stutter.
-/// Short-lived cache, dropped on every reload.
-enum NavCache {
-    private static var dirs: [String: (at: Date, items: [FileItem])] = [:]
-    private static var volumes: (at: Date, items: [FileItem])?
-    private static var cloud: [Place]?
+/// Short-lived cache, dropped on every reload. Network folders never block
+/// the caller — a sleeping share answers minutes later and this runs during
+/// view evaluation: a stale or empty answer is returned immediately and a
+/// background refresh bumps `revision` so observers redraw when data lands.
+final class NavCache: ObservableObject {
+    static let shared = NavCache()
+    @Published private(set) var revision = 0
+
+    private let lock = NSLock()
+    private var dirs: [String: (at: Date, items: [FileItem])] = [:]
+    private var inFlight: Set<String> = []
+    private var waiters: [String: [([FileItem]) -> Void]] = [:]
+    private var volumesCache: (at: Date, items: [FileItem])?
+    private var cloud: [Place]?
     private static let ttl: TimeInterval = 5
 
-    static func folders(in url: URL, showHidden: Bool) -> [FileItem] {
+    private static func read(_ url: URL, showHidden: Bool) -> [FileItem] {
+        Loader.contents(of: url, showHidden: showHidden).filter { $0.isDirectory && !$0.isPackage }
+    }
+
+    func folders(in url: URL, showHidden: Bool) -> [FileItem] {
         let key = "\(showHidden):\(url.path)"
-        if let hit = dirs[key], Date().timeIntervalSince(hit.at) < ttl { return hit.items }
-        let items = Loader.contents(of: url, showHidden: showHidden).filter { $0.isDirectory && !$0.isPackage }
-        dirs[key] = (Date(), items)
+        lock.lock()
+        let hit = dirs[key]
+        lock.unlock()
+        if let hit, Date().timeIntervalSince(hit.at) < Self.ttl { return hit.items }
+        if Loader.isRemote(url) {
+            refresh(url: url, showHidden: showHidden, completion: nil)
+            return hit?.items ?? []   // stale beats a main-thread hang
+        }
+        let items = Self.read(url, showHidden: showHidden)
+        lock.lock(); dirs[key] = (Date(), items); lock.unlock()
         return items
     }
 
-    static func mounted() -> [FileItem] {
-        if let v = volumes, Date().timeIntervalSince(v.at) < ttl { return v.items }
+    /// Background re-list of a network folder; all waiters registered while
+    /// one is in flight are notified together, on the main thread.
+    func refresh(url: URL, showHidden: Bool, completion: (([FileItem]) -> Void)?) {
+        let key = "\(showHidden):\(url.path)"
+        lock.lock()
+        if let completion { waiters[key, default: []].append(completion) }
+        let first = !inFlight.contains(key)
+        if first { inFlight.insert(key) }
+        lock.unlock()
+        guard first else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let items = Self.read(url, showHidden: showHidden)
+            self.lock.lock()
+            self.dirs[key] = (Date(), items)
+            self.inFlight.remove(key)
+            let waiting = self.waiters[key] ?? []
+            self.waiters[key] = []
+            self.lock.unlock()
+            DispatchQueue.main.async {
+                self.revision += 1
+                for w in waiting { w(items) }
+            }
+        }
+    }
+
+    /// Mounted drives only: `Loader.volumes` reads the kernel mount table and
+    /// answers even for sleeping network mounts without stat-ing them.
+    func mounted() -> [FileItem] {
+        lock.lock()
+        let hit = volumesCache
+        lock.unlock()
+        if let v = hit, Date().timeIntervalSince(v.at) < Self.ttl { return v.items }
         let items = Loader.volumes()
-        volumes = (Date(), items)
+        lock.lock(); volumesCache = (Date(), items); lock.unlock()
         return items
     }
 
     /// iCloud and ~/Library/CloudStorage roots: a directory listing the
     /// sidebar would otherwise repeat on every redraw (every click).
-    static func cloudPlaces() -> [Place] {
-        if let cloud { return cloud }
+    func cloudPlaces() -> [Place] {
+        lock.lock(); let cached = cloud; lock.unlock()
+        if let cached { return cached }
         let places = Places.scanCloudPlaces()
-        cloud = places
+        lock.lock(); cloud = places; lock.unlock()
         return places
     }
 
-    static func clear() { dirs.removeAll(); volumes = nil; cloud = nil }
+    func clear() {
+        lock.lock()
+        dirs.removeAll(); volumesCache = nil; cloud = nil
+        lock.unlock()
+    }
 }
 
 struct NavPane: View {
     @ObservedObject var ex: Explorer
     @ObservedObject var menus: MenuController
     @ObservedObject private var settings = Settings.shared   // pins/unpins redraw the list
+    @ObservedObject private var navCache = NavCache.shared   // network children land async
     @State private var hoverID: String?
     @State private var pinTargeted = false
 
@@ -124,7 +180,7 @@ struct NavPane: View {
         let favouritesHeader = places.first(where: Places.isFavourite)?.id
 
         func children(of url: URL, level: Int, parentID: String) {
-            let dirs = NavCache.folders(in: url, showHidden: Prefs.shared.showHidden)
+            let dirs = navCache.folders(in: url, showHidden: Prefs.shared.showHidden)
             for d in dirs.prefix(60) {
                 let id = "\(parentID)/\(d.name)"
                 out.append(NavNode(id: id, title: d.name, icon: .folderOutline, accent: .neutral,
@@ -156,7 +212,7 @@ struct NavPane: View {
                                spacerAbove: spacer && i > 0))
             if ex.navExpanded.contains(p.id) {
                 if p.special == .thisPC {
-                    for v in NavCache.mounted() {
+                    for v in navCache.mounted() {
                         let id = "thispc/\(v.name)"
                         out.append(NavNode(id: id, title: Places.displayName(for: v.url), icon: .drive,
                                            accent: .neutral, location: .folder(v.url), url: v.url,
@@ -257,7 +313,7 @@ struct NavRow: View {
             }
             guard let dest = node.url else { return false }
             dropTargeted = false
-            return DropHandler.handle(providers: providers, into: dest, ex: ex)
+            return DropHandler.handle(providers: providers, into: dest, ex: ex, modifiers: NSEvent.modifierFlags)
         }
         .onRightClick { p in
             menus.show(id: "nav-\(node.id)", anchor: .zero, entries: menuEntries(), width: 250, point: p)
@@ -354,7 +410,12 @@ enum DropHandler {
         String(data: data, encoding: .utf8)
     }
 
-    static func handle(providers: [NSItemProvider], into dest: URL, ex: Explorer) -> Bool {
+    static func handle(providers: [NSItemProvider], into dest: URL, ex: Explorer,
+                       modifiers: NSEvent.ModifierFlags = NSEvent.modifierFlags) -> Bool {
+        // Modifier state is sampled at drop time by the caller: reading
+        // `NSEvent.modifierFlags` inside the async completion below misses
+        // keys the user released with the mouse-up, silently turning an
+        // intended ⌥-copy into a destructive move.
         let group = DispatchGroup()
         var urls: [URL] = []
         // The loadObject completions arrive on arbitrary background queues,
@@ -372,12 +433,17 @@ enum DropHandler {
             // Dropping a folder onto itself or into its own subtree would loop.
             let valid = urls.filter { !dest.path.hasPrefix($0.path + "/") && $0.path != dest.path }
             guard !valid.isEmpty else { NSSound.beep(); return }
-            let flags = NSEvent.modifierFlags
+            let flags = modifiers
             // Windows: Ctrl forces copy, Shift forces move; otherwise move within a
             // volume and copy across volumes.
             let forceCopy = flags.contains(.control) || flags.contains(.option)
             let forceMove = flags.contains(.shift) || flags.contains(.command)
-            let sameVolume = valid.allSatisfy { volumeID(of: $0) == volumeID(of: dest) }
+            // An unreadable volume id (a busy share) is not "same volume":
+            // when either side is unknown, copy — a failed cross-volume move
+            // would delete sources the copy never landed.
+            let destID = volumeID(of: dest)
+            let sameVolume = !destID.isEmpty
+                && valid.allSatisfy { let id = volumeID(of: $0); return !id.isEmpty && id == destID }
             let kind: TransferJob.Kind =
                 (forceCopy || (!forceMove && !sameVolume)) ? .copy : .move
             ex.transfer(kind: kind, sources: valid, to: dest)

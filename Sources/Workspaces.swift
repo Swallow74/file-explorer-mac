@@ -30,7 +30,12 @@ enum Workspaces {
         func paths(_ explorer: Explorer?) -> [String] {
             guard let explorer else { return [] }
             return explorer.tabs.map { tab in
-                tab.location.url?.path ?? tab.location.stableName
+                // Archive tabs have no folder URL: store the zip and the path
+                // inside it, percent-escaped so `|` and `/` stay unambiguous.
+                if case .archive(let zip, let inner) = tab.location {
+                    return "zip:\(esc(zip.path))|\(esc(inner))"
+                }
+                return tab.location.url?.path ?? tab.location.stableName
             }
         }
         return Workspace(name: name,
@@ -42,6 +47,9 @@ enum Workspaces {
                          splitRatio: Double(model.splitRatio),
                          viewMode: Prefs.shared.viewMode.rawValue)
     }
+
+    private static func esc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s }
+    private static func unesc(_ s: String) -> String { s.removingPercentEncoding ?? s }
 
     static func save(_ workspace: Workspace) {
         var list = all.filter { $0.name != workspace.name }
@@ -63,6 +71,15 @@ enum Workspaces {
         case "Recycle Bin": return .recycleBin
         default:
             if path.hasPrefix("Network/") { return .networkHost(String(path.dropFirst(8))) }
+            if path.hasPrefix("zip:") {
+                let rest = path.dropFirst(4)
+                guard let sep = rest.firstIndex(of: "|") else { return .home }
+                let zipPath = unesc(String(rest[..<sep]))
+                guard !zipPath.isEmpty,
+                      FileManager.default.fileExists(atPath: zipPath)
+                else { return .home }  // the archive is gone: open Home, not a ghost tab
+                return .archive(URL(fileURLWithPath: zipPath), unesc(String(rest[rest.index(after: sep)...])))
+            }
             return .folder(URL(fileURLWithPath: path))
         }
     }

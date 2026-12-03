@@ -79,7 +79,7 @@ struct SettingsDialog: View {
                         }
                         .fixedSize()
                         .contentShape(Rectangle())
-                        .onTapGesture { tab = i; capturing = nil }
+                        .onTapGesture { tab = i; endCapture() }
                     }
                     Spacer()
                 }
@@ -106,6 +106,16 @@ struct SettingsDialog: View {
         } footer: {
             WinDialogButton(title: tr("Done"), primary: true, action: onClose)
         }
+        // Closing the dialog by any path must disarm the global key monitor;
+        // a stale `pending` swallows the user's next keystroke anywhere in
+        // the app and silently rebinds the command they abandoned.
+        .onDisappear { KeyCapture.shared.pending = nil }
+    }
+
+    /// Leaves shortcut capture mode, also disarming the global monitor.
+    private func endCapture() {
+        capturing = nil
+        KeyCapture.shared.pending = nil
     }
 
     // MARK: Appearance
@@ -197,7 +207,7 @@ struct SettingsDialog: View {
                     .font(Win.body(11)).foregroundStyle(Win.textTertiary)
                 Spacer()
                 WinButton(padding: 10, height: 26) {
-                    settings.resetAllChords(); capturing = nil
+                    settings.resetAllChords(); endCapture()
                 } content: {
                     Text(tr("Restore defaults")).font(Win.body(11)).foregroundStyle(Win.text)
                 }

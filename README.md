@@ -72,7 +72,7 @@ Everything below is optional. Turn a feature off and the app is still the Explor
 
 **Batch rename** (`Ctrl+Shift+R`). Find and replace, prefix, suffix, numbering, case, extension, with a live preview and clash detection before anything is touched. It lands on the undo stack as one step.
 
-**Folder compare and sync.** Compare two trees, see what is only on one side and what differs, then copy one way. Defaults to the two panes when they are open.
+**Folder compare and sync.** Compare two trees, see what is only on one side and what differs, then copy one way — files that are newer at the destination are left alone. Defaults to the two panes when they are open.
 
 **Shelf** (`Ctrl+Shift+S`). A staging area that survives navigation: drop files in, go somewhere else, drop them out. Or use Copy here and Move here.
 
@@ -354,6 +354,9 @@ Fork of [gmazaratti/windows-explorer-mac](https://github.com/gmazaratti/windows-
 - Safer transfers: a failed cross-volume move records its orphaned copy so undo can remove it, same-volume moves advance the bar per item, cancel no longer stalls the main thread, copy collisions always get the `- Copy` suffix.
 - Undo and redo are honest: per-item failures are reported, only what really reverted is redoable, undoing *New folder* restores the same items, and every tab showing a touched folder refreshes.
 - **Hostile archives refused.** A zip with a member named `-P` could write outside the extraction folder; entry names are now passed to `bsdtar` after `--`, and a folder copied into itself is rejected.
+- **Renaming cannot escape a folder.** Names containing `/` or equal to `.`/`..` (typed inline or produced by a batch-replace) are rejected before the move runs — previously `moveItem` resolved them and the file left the folder.
+- **Sync is a one-way copy that never destroys:** files newer at the destination are left alone, the trashing of replaced files happens off the main thread, and the queueing of the copy is reported back when it lands.
+- **Deletes on shares never freeze the window**: trashing or permanently removing items on SMB/NAS runs on a worker with the "waiting for server" card over the pane, exactly like a slow listing.
 
 **macOS integration**
 - **Thumbnails for far more formats**: images are decoded by content through ImageIO (a JPEG saved as `.webp` used to show only a generic icon, because Quick Look trusts the extension), with Quick Look as the fallback and the route for documents, text, code, audio, fonts and the rest; files nothing can draw are asked once, not on every redraw.
@@ -367,6 +370,9 @@ Fork of [gmazaratti/windows-explorer-mac](https://github.com/gmazaratti/windows-
 - **Sidebar favourites**: drag a folder onto the navigation pane (not onto a row) to pin it, as in the Finder; right-click > *Unpin from Quick access* removes it; the sidebar updates at once.
 - **Applications in the favourites**: `/Applications` is pinned by default after the six Windows defaults, with its own app-grid glyph in the sidebar, in the Home tiles, in the tab and in the breadcrumb. It can be unpinned like any other folder.
 - **Quick access in your order**: drag an entry onto another to move it there, or use *Move up* / *Move down* from its context menu. The order is stored and shows in the sidebar and in the Home tiles; an entry that is unpinned and pinned again comes back where it was.
+- **Cloud tiles say what they are**: a Google Drive, Dropbox or Box mount under `~/Library/CloudStorage` no longer shows the "OneDrive" label on Home — each provider reports its own name, iCloud Drive included.
+- **Breadcrumb chevrons survive sleeping shares**: the subfolder menu opens from the cache with a "Waiting for the network drive…" entry instead of listing the share on the main thread and freezing every window.
+- **Shelf and workspaces start without the network**: shelved items on a NAS are hydrated in the background (launch used to block on a sleeping share), and a zip tab saved in a workspace restores as the archive view it was — with the zip gone it lands on Home instead of a phantom folder.
 - **Group by** is real: Name, Type, Date modified (Today, Yesterday, Earlier this week, and so on) and Size (Tiny to Gigantic), with collapsible section headers in Details, as in Explorer. Arrow keys follow the on-screen order, including folded groups.
 - **Cloud drives in the sidebar**: iCloud Drive and every provider under `~/Library/CloudStorage` (OneDrive, each Google Drive account, Dropbox...) get their own entry under Gallery.
 - **Navigation pane follows you**: the folder tree expands on its own down the path you are viewing, and is cached so it does not flicker or rescan.
@@ -390,6 +396,8 @@ Fork of [gmazaratti/windows-explorer-mac](https://github.com/gmazaratti/windows-
 - **This PC keeps only local drives**; network volumes live under Network, as in Explorer.
 - **Background listing**: opening a remote folder never blocks the UI; the wait card covers it until the items arrive.
 - **Hide a computer**: right-click a Network tile and choose *Don't show on Network*; the link under the list (*Show hidden computers*) brings hidden ones back.
+- **No dead-share freezes left**: watching a remote folder, refreshing a background tab after a paste or an undo, and resolving a just-mounted share all run on workers — the main thread never waits on a NAS that does not answer.
+- **LAN scan hardened**: a /31 or /32 address on the active interface no longer crashes the Network page, the probe crew is capped instead of spawning one blocked thread per host, and no debug files are written.
 
 **Updates and distribution**
 - **Update notification**: the app checks the GitHub Releases of the fork at launch (at most once a day) and from the app menu, and lets you skip a version.

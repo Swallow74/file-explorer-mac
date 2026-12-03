@@ -25,7 +25,7 @@ struct TitleBar: View {
                             onDropInto: { providers in
                                 guard ex.tabs.indices.contains(idx),
                                       case .folder(let dir) = ex.tabs[idx].location else { return false }
-                                return DropHandler.handle(providers: providers, into: dir, ex: ex)
+                                return DropHandler.handle(providers: providers, into: dir, ex: ex, modifiers: NSEvent.modifierFlags)
                             })
                 }
                 WinButton(tooltip: tr("New tab (Ctrl+T)"), padding: 8, height: 28, corner: 4) {
@@ -310,16 +310,7 @@ struct CrumbChevron: View {
     @State private var frame: CGRect = .zero
 
     var body: some View {
-        WinButton(padding: 3, height: 26, corner: 3) {
-            let children = childFolders()
-            guard !children.isEmpty else { NSSound.beep(); return }
-            menus.show(id: "crumb-\(crumb.id)", anchor: frame,
-                       entries: children.prefix(24).map { url in
-                           MenuEntry(title: Places.displayName(for: url), icon: .folderOutline) {
-                               ex.go(to: url)
-                           }
-                       }, width: 260)
-        } content: {
+        WinButton(padding: 3, height: 26, corner: 3) { openMenu() } content: {
             Glyph(icon: .chevronRight, size: 11, color: Win.textTertiary, weight: 1.3)
         }
         .background(GeometryReader { g in
@@ -328,13 +319,50 @@ struct CrumbChevron: View {
         })
     }
 
-    private func childFolders() -> [URL] {
+    private func openMenu() {
         guard let url = crumb.location.url else {
-            return [Places.desktop, Places.downloads, Places.documents, Places.pictures, Places.music, Places.videos]
+            show([Places.desktop, Places.downloads, Places.documents,
+                  Places.pictures, Places.music, Places.videos])
+            return
         }
-        return Loader.contents(of: url, showHidden: false)
+        if Loader.isRemote(url) {
+            // Listing a network folder here would freeze every window on a
+            // sleeping share: open the menu from the cache and refill it when
+            // the background answer lands.
+            let menuID = "crumb-\(crumb.id)"
+            let cached = NavCache.shared.folders(in: url, showHidden: false)
+            if cached.isEmpty {
+                menus.show(id: menuID, anchor: frame,
+                           entries: [MenuEntry(title: tr("Waiting for the network drive…"), enabled: false)],
+                           width: 260)
+            } else {
+                show(cached.map(\.url))
+            }
+            NavCache.shared.refresh(url: url, showHidden: false) { [weak menus] fresh in
+                let dirs = fresh.map(\.url)
+                if !dirs.isEmpty, let menus, menus.isOpen(id: menuID) {
+                    menus.update(id: menuID, entries: entries(dirs))
+                }
+            }
+            return
+        }
+        let children = Loader.contents(of: url, showHidden: false)
             .filter { $0.isDirectory && !$0.isPackage }
             .map(\.url)
+        guard !children.isEmpty else { NSSound.beep(); return }
+        show(children)
+    }
+
+    private func entries(_ children: [URL]) -> [MenuEntry] {
+        children.prefix(24).map { url in
+            MenuEntry(title: Places.displayName(for: url), icon: .folderOutline) {
+                ex.go(to: url)
+            }
+        }
+    }
+
+    private func show(_ children: [URL]) {
+        menus.show(id: "crumb-\(crumb.id)", anchor: frame, entries: entries(children), width: 260)
     }
 }
 

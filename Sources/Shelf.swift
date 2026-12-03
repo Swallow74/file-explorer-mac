@@ -10,8 +10,42 @@ final class Shelf: ObservableObject {
     @Published private(set) var items: [FileItem] = []
 
     private init() {
+        // `Loader.item` stats the disk; shelved NAS paths must not be touched
+        // from the main thread — a sleeping share would freeze the first pane
+        // draw until the mount answers. Network prefixes come from the kernel
+        // mount table, which replies even when the servers do not.
         let paths = Store.defaults.stringArray(forKey: "shelf") ?? []
-        items = paths.compactMap { Loader.item(at: URL(fileURLWithPath: $0)) }
+        let network = Self.networkPrefixes()
+        var local: [FileItem] = []
+        var remote: [URL] = []
+        for p in paths {
+            let url = URL(fileURLWithPath: p)
+            if Self.onNetwork(url, network) { remote.append(url) }
+            else if let item = Loader.item(at: url) { local.append(item) }
+        }
+        items = local
+        Self.loadRemote(remote)
+    }
+
+    private static func loadRemote(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let fetched = urls.compactMap { Loader.item(at: $0) }
+            DispatchQueue.main.async {
+                guard !fetched.isEmpty else { return }
+                let have = Set(Shelf.shared.items.map(\.url))
+                Shelf.shared.items += fetched.filter { !have.contains($0.url) }
+                Shelf.shared.persist()
+            }
+        }
+    }
+
+    private static func networkPrefixes() -> [String] {
+        RemoteServers.networkVolumes().map { $0.path + "/" }
+    }
+
+    private static func onNetwork(_ url: URL, _ prefixes: [String]) -> Bool {
+        prefixes.contains { url.path.hasPrefix($0) }
     }
 
     private func persist() {
@@ -36,10 +70,23 @@ final class Shelf: ObservableObject {
     }
 
     /// Drops anything that has been deleted or moved away since it was added.
+    /// Local items are checked inline (one fast stat each); network items are
+    /// checked off the main thread so a sleeping share cannot freeze the pane.
     func prune() {
+        let network = Self.networkPrefixes()
         let before = items.count
-        items = items.filter { FileManager.default.fileExists(atPath: $0.url.path) }
+        items = items.filter { Self.onNetwork($0.url, network) || FileManager.default.fileExists(atPath: $0.url.path) }
         if items.count != before { persist() }
+        let remote = items.filter { Self.onNetwork($0.url, network) }
+        guard !remote.isEmpty else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let dead = Set(remote.filter { !FileManager.default.fileExists(atPath: $0.url.path) }.map(\.url))
+            guard !dead.isEmpty else { return }
+            DispatchQueue.main.async {
+                Shelf.shared.items.removeAll { dead.contains($0.url) }
+                Shelf.shared.persist()
+            }
+        }
     }
 }
 

@@ -36,12 +36,21 @@ enum Updater {
     }
 
     /// Keeps long-running sessions covered: re-evaluates hourly, the 24h throttle in checkAtLaunch decides.
+    /// `.common` mode: a timer in `.default` mode never fires while menus,
+    /// sheets or alerts are tracking — exactly when a long session runs.
     static func startPeriodicChecks() {
-        Timer.scheduledTimer(withTimeInterval: 3_600, repeats: true) { _ in checkAtLaunch() }
+        let t = Timer(timeInterval: 3_600, repeats: true) { _ in checkAtLaunch() }
+        RunLoop.main.add(t, forMode: .common)
     }
 
+    /// One check at a time: the hourly timer, launch and the manual menu item
+    /// would otherwise stack two modal update alerts on top of each other.
+    private static var checking = false
+
     static func check(manual: Bool) {
-        guard let url = URL(string: "https://api.github.com/repos/\(repo)/releases/latest") else { return }
+        guard !checking else { return }
+        checking = true
+        guard let url = URL(string: "https://api.github.com/repos/\(repo)/releases/latest") else { checking = false; return }
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         URLSession.shared.dataTask(with: req) { data, resp, _ in
@@ -51,6 +60,7 @@ enum Updater {
                 release = Release(json)
             }
             DispatchQueue.main.async {
+                checking = false
                 if release != nil { Store.defaults.set(Date(), forKey: lastCheckKey) }
                 guard let release else {
                     if manual { alert(tr("Couldn't check for updates"), tr("No release found or GitHub is unreachable.")) }
@@ -122,10 +132,17 @@ enum Updater {
             let work = fm.temporaryDirectory.appendingPathComponent("FileExplorerUpdate-\(UUID().uuidString)")
             let archive = work.appendingPathComponent("update.zip")
             let out = work.appendingPathComponent("x")
+            // The staging folder holds a full unzipped app (hundreds of MB):
+            // every failure path must drop it, or the temp directory fills up
+            // one failed update at a time.
+            func cleanFail(_ why: String) {
+                try? fm.removeItem(at: work)
+                fail(why)
+            }
             do {
                 try fm.createDirectory(at: out, withIntermediateDirectories: true)
                 try fm.moveItem(at: tmp, to: archive)
-            } catch { return fail(tr("Couldn't prepare the update.")) }
+            } catch { return cleanFail(tr("Couldn't prepare the update.")) }
             guard run("/usr/bin/ditto", ["-x", "-k", archive.path, out.path]) == 0,
                   let app = (try? fm.contentsOfDirectory(at: out, includingPropertiesForKeys: nil))?
                       .first(where: { $0.pathExtension == "app" }),
@@ -133,7 +150,7 @@ enum Updater {
                   info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
                   let ver = info["CFBundleShortVersionString"] as? String, isNewer(ver, than: current),
                   run("/usr/bin/codesign", ["--verify", app.path]) == 0
-            else { return fail(tr("The downloaded update didn't pass verification.")) }
+            else { return cleanFail(tr("The downloaded update didn't pass verification.")) }
 
             // The helper outlives us: waits for this process to exit, swaps the bundle (restoring the
             // old one if the copy fails), strips quarantine and reopens the app.

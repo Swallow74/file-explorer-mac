@@ -217,7 +217,13 @@ final class ThumbCache {
         let finish: (NSImage?) -> Void = { img in
             DispatchQueue.main.async {
                 self.inFlight.remove(k)
-                guard let img else { self.failed.insert(k); return }
+                guard let img else {
+                    // Cap the blacklist: every re-saved file would otherwise
+                    // add a key that lives for the whole session.
+                    if self.failed.count > 2000 { self.failed.removeAll() }
+                    self.failed.insert(k)
+                    return
+                }
                 self.cache.setObject(img, forKey: k as NSString)
                 done(img)
             }

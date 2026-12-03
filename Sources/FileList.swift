@@ -166,7 +166,7 @@ struct FileArea: View {
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
             guard let dir = ex.currentDirectory else { return false }
             dropTargeted = false
-            return DropHandler.handle(providers: providers, into: dir, ex: ex)
+            return DropHandler.handle(providers: providers, into: dir, ex: ex, modifiers: NSEvent.modifierFlags)
         }
         .onReceive(NotificationCenter.default.publisher(for: .backgroundContextMenu)) { note in
             guard let point = note.object as? CGPoint else { return }
@@ -417,7 +417,7 @@ struct ItemInteraction: ViewModifier {
             .onDrop(of: [.fileURL], isTargeted: acceptsDrop ? $dropTargeted : nil) { providers in
                 guard acceptsDrop else { return false }
                 dropTargeted = false
-                return DropHandler.handle(providers: providers, into: item.url, ex: ex)
+                return DropHandler.handle(providers: providers, into: item.url, ex: ex, modifiers: NSEvent.modifierFlags)
             }
     }
 }

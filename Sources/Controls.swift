@@ -65,6 +65,17 @@ final class MenuController: ObservableObject {
         open = Open(id: id, anchor: anchor, entries: entries, width: width, iconRow: iconRow, point: point)
     }
 
+    /// True while this menu (or any newer one) is showing.
+    func isOpen(id: String) -> Bool { open?.id == id }
+
+    /// Swap the entries of an already-open menu without closing it: used
+    /// when data arrives after the menu was shown from a cached answer.
+    func update(id: String, entries: [MenuEntry]) {
+        guard var o = open, o.id == id else { return }
+        o.entries = entries
+        open = o
+    }
+
     func close() { open = nil }
 }
 

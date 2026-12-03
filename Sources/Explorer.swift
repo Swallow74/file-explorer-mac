@@ -240,6 +240,7 @@ enum Ops {
     }
 
     static func newFile(in dir: URL, name: String, contents: Data = Data()) throws -> URL {
+        guard isValidName(name) else { throw CocoaError(.fileWriteInvalidFileName) }
         let url = uniqueURL(for: name, in: dir, copySuffix: false)
         guard fm.createFile(atPath: url.path, contents: contents) else {
             throw CocoaError(.fileWriteUnknown)
@@ -247,7 +248,15 @@ enum Ops {
         return url
     }
 
+    /// Names the filesystem cannot hold: `/` would be read as a path
+    /// separator and `.`/`..` as traversal, silently moving the item out of
+    /// its folder via `moveItem`'s path resolution.
+    static func isValidName(_ name: String) -> Bool {
+        !name.isEmpty && !name.contains("/") && name != "." && name != ".."
+    }
+
     static func rename(_ url: URL, to newName: String) throws -> URL {
+        guard isValidName(newName) else { throw CocoaError(.fileWriteInvalidFileName) }
         let dest = url.deletingLastPathComponent().appendingPathComponent(newName)
         if dest.path == url.path { return url }
         try fm.moveItem(at: url, to: dest)
@@ -415,7 +424,7 @@ final class Explorer: ObservableObject {
     /// `quiet`: a background refresh of the folder already on screen — no
     /// hourglass over it while a network listing runs.
     func reload(quiet: Bool = false) {
-        NavCache.clear()
+        NavCache.shared.clear()
         let loc = tab.location
         loadGen += 1
         let gen = loadGen
@@ -481,7 +490,10 @@ final class Explorer: ObservableObject {
         if let f = filterKind { items = items.filter { matchesFilter($0, f) } }
         items = Loader.sort(items, by: prefs.sortKey, ascending: prefs.sortAscending)
         tabs[i].items = items
-        tabs[i].selection = tabs[i].selection.filter { p in items.contains { $0.id == p } }
+        // Prune via a Set: a select-all in a 20k-folder scanning its
+        // selection against every row was quadratic work on the main thread.
+        let ids = Set(items.map(\.id))
+        tabs[i].selection = tabs[i].selection.filter { ids.contains($0) }
         if tabs[i].id == tab.id { watchCurrentFolder() }
     }
 
@@ -502,6 +514,32 @@ final class Explorer: ObservableObject {
         tab.items = Loader.sort(tab.items, by: prefs.sortKey, ascending: prefs.sortAscending)
     }
 
+    /// Re-list a tab that is not on screen. Network folders are listed off
+    /// the main thread — a sleeping share answers a `contentsOfDirectory`
+    /// with minutes of blocking, and a paste or undo landing in a background
+    /// tab must not freeze every visible pane while it waits.
+    private func refreshTab(id: UUID) {
+        guard let i = tabs.firstIndex(where: { $0.id == id }) else { return }
+        if i == active { reload(); return }
+        let loc = tabs[i].location
+        let showHidden = prefs.showHidden
+        switch loc {
+        case .folder(let url):
+            if Loader.isRemote(url) {
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let children = Loader.contents(of: url, showHidden: showHidden)
+                    DispatchQueue.main.async {
+                        self.apply(children, toTab: id, expecting: loc, gen: self.loadGen)
+                    }
+                }
+            } else {
+                apply(Loader.contents(of: url, showHidden: showHidden), toTab: id, expecting: loc, gen: loadGen)
+            }
+        default:
+            break  // special pages build their own content
+        }
+    }
+
     private func watchCurrentFolder() {
         watcher = nil
         // This PC and Home list mounted drives: watch /Volumes too, so a
@@ -510,9 +548,23 @@ final class Explorer: ObservableObject {
         let url = tab.location.url ?? (tab.location == .thisPC || tab.location == .home
             ? URL(fileURLWithPath: "/Volumes") : nil)
         guard let url else { return }
-        watcher = DirectoryWatcher(url: url) { [weak self] in
-            guard let self else { return }
-            if self.tab.editing == nil && !self.tab.searching { self.reload() }
+        let make: () -> DirectoryWatcher? = {
+            DirectoryWatcher(url: url) { [weak self] in
+                guard let self else { return }
+                if self.tab.editing == nil && !self.tab.searching { self.reload() }
+            }
+        }
+        guard Loader.isRemote(url) else { watcher = make(); return }
+        // `open()` on a sleeping network share can block uninterruptibly for
+        // minutes — build the watcher off the main thread and attach it only
+        // if this folder is still the one on screen.
+        let path = url.path
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let w = make() else { return }
+            DispatchQueue.main.async {
+                guard let self, self.tab.location.url?.path == path else { return }
+                self.watcher = w
+            }
         }
     }
 
@@ -623,10 +675,9 @@ final class Explorer: ObservableObject {
             default: break
             }
             guard let j = self.tabs.firstIndex(where: { $0.id == destTab }),
-                  self.tabs[j].location == destLoc, case .folder(let u) = destLoc else { return }
+                  self.tabs[j].location == destLoc, case .folder = destLoc else { return }
             if j == self.active { self.reload() }
-            else { self.apply(Loader.contents(of: u, showHidden: self.prefs.showHidden),
-                              toTab: destTab, expecting: destLoc, gen: self.loadGen) }
+            else { self.refreshTab(id: destTab) }
         }
     }
 
@@ -1012,12 +1063,47 @@ final class Explorer: ObservableObject {
     }
 
     func performDelete(_ items: [FileItem], permanent: Bool) {
-        if permanent {
-            if let error = Ops.deleteForever(items.map(\.url)) {
-                sheet = .error(tr("Could not delete: %@", error.localizedDescription))
+        tab.selection = []
+        let urls = items.map(\.url)
+        // Trash/remove calls on a sleeping SMB/NAS mount block in-kernel until
+        // the client times out: run the destructive part off the main thread
+        // when anything remote is involved. Local deletes stay synchronous so
+        // the undo stack and the listing settle within the same run-loop turn.
+        if urls.contains(where: { Loader.isRemote($0) }) {
+            // Cover the wait with the same "waiting for server" card the
+            // listings use: the delete itself, not just the relist, can stall.
+            let tabID = tab.id
+            waitingTab = tabID
+            DispatchQueue.global(qos: .userInitiated).async {
+                let outcome: DeleteOutcome
+                if permanent {
+                    outcome = .permanent(Ops.deleteForever(urls))
+                } else {
+                    outcome = .trashed(Ops.trash(urls))
+                }
+                DispatchQueue.main.async {
+                    if self.waitingTab == tabID { self.waitingTab = nil }
+                    self.finishDelete(outcome, items: items, permanent: permanent)
+                }
             }
+            return
+        }
+        let outcome: DeleteOutcome
+        if permanent {
+            outcome = .permanent(Ops.deleteForever(urls))
         } else {
-            let trashed = Ops.trash(items.map(\.url))
+            outcome = .trashed(Ops.trash(urls))
+        }
+        finishDelete(outcome, items: items, permanent: permanent)
+    }
+
+    enum DeleteOutcome { case permanent(Error?), trashed([(original: URL, trashed: URL)]) }
+
+    private func finishDelete(_ outcome: DeleteOutcome, items: [FileItem], permanent: Bool) {
+        switch outcome {
+        case .permanent(let error):
+            if let error { sheet = .error(tr("Could not delete: %@", error.localizedDescription)) }
+        case .trashed(let trashed):
             if !trashed.isEmpty { push(.trash(items: trashed)) }
             // Volumes without a Trash (SMB/NAS) can't recycle: like Windows,
             // offer to delete permanently instead of failing silently.
@@ -1063,6 +1149,34 @@ final class Explorer: ObservableObject {
         Date().timeIntervalSince(lastRenameCommit) < 0.4
     }
 
+    /// Renames, creates and the like on a network volume block the calling
+    /// thread until the server answers; run them off the main thread there
+    /// and deliver `then` back on main. Local volumes take the synchronous
+    /// path so the listing settles in the same run-loop turn (and the
+    /// self-test sees the effect immediately).
+    private func mutate(url: URL, _ op: @escaping () throws -> URL,
+                        invalidMessage: String? = nil, then: @escaping (URL) -> Void) {
+        guard Loader.isRemote(url) else {
+            do { then(try op()) }
+            catch { sheet = .error(invalidMessage ?? error.localizedDescription) }
+            return
+        }
+        let tabID = tab.id
+        waitingTab = tabID
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result(catching: { try op() })
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.waitingTab == tabID { self.waitingTab = nil }
+                switch result {
+                case .success(let dest): then(dest)
+                case .failure(let error):
+                    self.sheet = .error(invalidMessage ?? error.localizedDescription)
+                }
+            }
+        }
+    }
+
     func commitRename(_ item: FileItem, to newName: String) {
         tab.editing = nil
         lastRenameCommit = Date()
@@ -1073,37 +1187,33 @@ final class Explorer: ObservableObject {
         if !prefs.showExtensions && !item.ext.isEmpty && (trimmed as NSString).pathExtension.isEmpty {
             final = "\(trimmed).\(item.ext)"
         }
-        do {
-            let dest = try Ops.rename(item.url, to: final)
-            push(.rename(from: item.url, to: dest))
-            reload()
-            tab.selection = [dest.path]
-        } catch {
-            sheet = .error(tr("The file name you specified is not valid or too long."))
+        mutate(url: item.url, { try Ops.rename(item.url, to: final) },
+               invalidMessage: tr("The file name you specified is not valid or too long.")) { dest in
+            self.push(.rename(from: item.url, to: dest))
+            self.refreshTab(id: self.tab.id)
+            self.tab.selection = [dest.path]
         }
     }
 
     func newFolder() {
         guard let dir = currentDirectory else { NSSound.beep(); return }
-        do {
-            let url = try Ops.newFolder(in: dir)
-            push(.create(url: url))
-            reload()
-            tab.selection = [url.path]
-            tab.editing = url.path
-            tab.scrollTarget = url.path
-        } catch { sheet = .error(error.localizedDescription) }
+        mutate(url: dir, { try Ops.newFolder(in: dir) }) { url in
+            self.push(.create(url: url))
+            self.reload()
+            self.tab.selection = [url.path]
+            self.tab.editing = url.path
+            self.tab.scrollTarget = url.path
+        }
     }
 
     func newFile(named name: String, contents: Data = Data()) {
         guard let dir = currentDirectory else { NSSound.beep(); return }
-        do {
-            let url = try Ops.newFile(in: dir, name: name, contents: contents)
-            push(.create(url: url))
-            reload()
-            tab.selection = [url.path]
-            tab.editing = url.path
-        } catch { sheet = .error(error.localizedDescription) }
+        mutate(url: dir, { try Ops.newFile(in: dir, name: name, contents: contents) }) { url in
+            self.push(.create(url: url))
+            self.reload()
+            self.tab.selection = [url.path]
+            self.tab.editing = url.path
+        }
     }
 
     /// Batch renames land on the undo stack as a single step.
@@ -1250,8 +1360,7 @@ final class Explorer: ObservableObject {
         for i in tabs.indices {
             guard tabs[i].id != activeID, let u = tabs[i].location.url,
                   dirs.contains(u.standardizedFileURL.path) else { continue }
-            let items = Loader.contents(of: u, showHidden: prefs.showHidden)
-            apply(items, toTab: tabs[i].id, expecting: tabs[i].location, gen: loadGen)
+            refreshTab(id: tabs[i].id)  // remote folders listed off the main thread
         }
         reload()
     }

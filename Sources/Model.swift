@@ -255,7 +255,17 @@ enum Places {
 
     /// iCloud Drive plus every File Provider root in ~/Library/CloudStorage
     /// (OneDrive, Google Drive accounts, Dropbox...), one sidebar entry each.
-    static var cloudPlaces: [Place] { NavCache.cloudPlaces() }
+    static var cloudPlaces: [Place] { NavCache.shared.cloudPlaces() }
+
+    /// Human name for a cloud folder URL ("iCloud Drive", "OneDrive",
+    /// "Drive · account"), same titling as `scanCloudPlaces`.
+    static func cloudName(_ url: URL) -> String {
+        if url.path.contains("Mobile Documents") { return "iCloud Drive" }
+        let name = url.lastPathComponent
+        if name.hasPrefix("GoogleDrive-") { return "Drive · \(name.dropFirst("GoogleDrive-".count).split(separator: "@").first ?? "")" }
+        if name.hasPrefix("OneDrive") { return "OneDrive" }
+        return name
+    }
 
     static func scanCloudPlaces() -> [Place] {
         let fm = FileManager.default
@@ -268,11 +278,7 @@ enum Places {
         let names = ((try? fm.contentsOfDirectory(atPath: root.path)) ?? [])
             .filter { !$0.hasPrefix(".") }.sorted()
         for name in names {
-            let title: String
-            if name.hasPrefix("GoogleDrive-") { title = "Drive · \(name.dropFirst("GoogleDrive-".count).split(separator: "@").first ?? "")" }
-            else if name.hasPrefix("OneDrive") { title = "OneDrive" }
-            else { title = name }
-            out.append(Place(id: "cloud:\(name)", title: title, icon: .cloud,
+            out.append(Place(id: "cloud:\(name)", title: cloudName(root.appendingPathComponent(name)), icon: .cloud,
                              url: root.appendingPathComponent(name), accent: .blue))
         }
         if names.first(where: { $0.hasPrefix("OneDrive") }) == nil, let od = oneDrive {
@@ -463,30 +469,45 @@ enum Loader {
 
     /// Windows-style natural sort: folders first, then numeric-aware name comparison.
     /// Exception: by date folders are sorted together with files.
+    ///
+    /// The comparison is built as a `ComparisonResult` and inverted by
+    /// direction only at the end: negating a bool that already folded in the
+    /// case-insensitive name tiebreak would claim `less(a,b) && less(b,a)`
+    /// for names differing only in case (legal on a case-sensitive volume,
+    /// and equal under `.caseInsensitive`), an inconsistent comparator —
+    /// undefined behaviour inside `sorted`.
     static func sort(_ items: [FileItem], by key: SortKey, ascending: Bool) -> [FileItem] {
         let mixed = key == .modified || key == .created
-        let sorted = items.sorted { a, b in
+        return items.sorted { a, b in
             if !mixed && a.isDirectory != b.isDirectory { return a.isDirectory }
-            let result: Bool
+            var cmp: ComparisonResult
             switch key {
             case .name:
-                result = naturalLess(a.name, b.name)
+                cmp = nameCompare(a.name, b.name)
             case .modified:
-                result = a.modified == b.modified ? naturalLess(a.name, b.name) : a.modified < b.modified
+                cmp = a.modified == b.modified ? nameCompare(a.name, b.name)
+                                               : (a.modified < b.modified ? .orderedAscending : .orderedDescending)
             case .created:
-                result = a.created == b.created ? naturalLess(a.name, b.name) : a.created < b.created
+                cmp = a.created == b.created ? nameCompare(a.name, b.name)
+                                             : (a.created < b.created ? .orderedAscending : .orderedDescending)
             case .type:
-                result = a.typeName == b.typeName ? naturalLess(a.name, b.name) : a.typeName.localizedCompare(b.typeName) == .orderedAscending
+                cmp = a.typeName.localizedCompare(b.typeName)
+                if cmp == .orderedSame { cmp = nameCompare(a.name, b.name) }
             case .size:
-                result = a.size == b.size ? naturalLess(a.name, b.name) : a.size < b.size
+                cmp = a.size == b.size ? nameCompare(a.name, b.name)
+                                       : (a.size < b.size ? .orderedAscending : .orderedDescending)
             }
-            return ascending ? result : !result
+            if cmp == .orderedSame { return false }
+            return ascending ? cmp == .orderedAscending : cmp == .orderedDescending
         }
-        return sorted
+    }
+
+    private static func nameCompare(_ a: String, _ b: String) -> ComparisonResult {
+        a.compare(b, options: [.numeric, .caseInsensitive, .widthInsensitive], range: nil, locale: .current)
     }
 
     static func naturalLess(_ a: String, _ b: String) -> Bool {
-        a.compare(b, options: [.numeric, .caseInsensitive, .widthInsensitive], range: nil, locale: .current) == .orderedAscending
+        nameCompare(a, b) == .orderedAscending
     }
 }
 

@@ -75,6 +75,9 @@ struct BatchRenameDialog: View {
         var bad = Set<String>()
         let fm = FileManager.default
         for (item, newName) in results {
+            // A generated name holding `/` or `..` would move files out of
+            // the folder (find/replace can produce either from user text).
+            guard Ops.isValidName(newName) else { bad.insert(newName); continue }
             seen[newName.lowercased(), default: 0] += 1
             if seen[newName.lowercased()]! > 1 { bad.insert(newName) }
             let target = item.url.deletingLastPathComponent().appendingPathComponent(newName)

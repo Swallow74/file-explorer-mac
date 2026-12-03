@@ -153,14 +153,14 @@ struct QuickTile: View {
         .onDrop(of: [.fileURL], isTargeted: place.url != nil ? $dropTargeted : nil) { providers in
             guard let u = place.url else { return false }
             dropTargeted = false
-            return DropHandler.handle(providers: providers, into: u, ex: ex)
+            return DropHandler.handle(providers: providers, into: u, ex: ex, modifiers: NSEvent.modifierFlags)
         }
     }
 
     private var subtitle: String {
         guard let url = place.url else { return "" }
-        if url.path.contains("CloudStorage") || url.lastPathComponent.hasPrefix("OneDrive") {
-            return "OneDrive"
+        if url.path.contains("CloudStorage") || url.path.contains("Mobile Documents") {
+            return Places.cloudName(url)
         }
         let parent = url.deletingLastPathComponent()
         if parent.path == Places.home.path { return tr("Stored locally") }

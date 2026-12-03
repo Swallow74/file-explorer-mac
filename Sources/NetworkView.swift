@@ -139,7 +139,6 @@ final class NetworkHosts: ObservableObject {
             let b = NWBrowser(for: .bonjour(type: type, domain: nil), using: .tcp)
             b.browseResultsChangedHandler = { [weak self] results, _ in
                 var found: [String: String] = [:]
-                try? "\(type) results \(results.count)\n".appendLine("/tmp/nwdebug.txt")
                 for r in results {
                     if case let .service(name, _, _, _) = r.endpoint { found[NetHost.key(for: name)] = name }
                 }
@@ -149,7 +148,6 @@ final class NetworkHosts: ObservableObject {
                     self.discovered = self.discovered.merging(found) { a, _ in a }
                 }
             }
-            b.stateUpdateHandler = { st in try? "\(type) \(st)\n".appendLine("/tmp/nwdebug.txt") }
             b.start(queue: .global(qos: .utility))
             browsers.append(b)
         }
@@ -377,10 +375,6 @@ struct ShareTile: View {
     }
 }
 
-extension String { func appendLine(_ p: String) throws {
-    if let h = FileHandle(forWritingAtPath: p) { h.seekToEndOfFile(); h.write(data(using: .utf8)!); h.closeFile() }
-    else { try write(toFile: p, atomically: true, encoding: .utf8) } } }
-
 /// Finds SMB servers on the directly connected IPv4 subnets.
 enum LANScan {
     static func run() -> [String: (name: String, ip: String)] {
@@ -406,17 +400,32 @@ enum LANScan {
             let effective = mask < 0xFFFFFF00 ? 0xFFFFFF00 : mask
             let net = ip & effective
             let count = ~effective
+            // A /31 or /32 assignment makes `count` 1 or 0: `1..<0` would trap.
+            guard count > 1 else { continue }
             for host in 1..<count where net | host != ip { targets.append(net | host) }
         }
         var found: [String: (name: String, ip: String)] = [:]
         let lock = NSLock()
         let group = DispatchGroup()
-        for ip in Set(targets) where !own.contains(ip) {
-            DispatchQueue.global(qos: .utility).async(group: group) {
-                guard portOpen(ip, port: 445, timeoutMs: 700) else { return }
-                let text = dotted(ip)
-                let name = netbiosName(ip) ?? reverseName(ip) ?? text
-                lock.lock(); found[NetHost.key(for: name)] = (name, text); lock.unlock()
+        // Each probe can block for seconds (connect timeout, NetBIOS, reverse
+        // DNS). A fixed crew of workers caps the blocked threads instead of
+        // spawning one per host and flooding the shared global queue.
+        let hosts = Array(Set(targets).subtracting(own))
+        let workers = min(16, hosts.count)
+        var next = 0
+        for _ in 0..<workers {
+            group.enter()
+            DispatchQueue.global(qos: .utility).async {
+                while true {
+                    lock.lock(); let i = next; next += 1; lock.unlock()
+                    if i >= hosts.count { break }
+                    let ip = hosts[i]
+                    guard portOpen(ip, port: 445, timeoutMs: 700) else { continue }
+                    let text = dotted(ip)
+                    let name = netbiosName(ip) ?? reverseName(ip) ?? text
+                    lock.lock(); found[NetHost.key(for: name)] = (name, text); lock.unlock()
+                }
+                group.leave()
             }
         }
         group.wait()
