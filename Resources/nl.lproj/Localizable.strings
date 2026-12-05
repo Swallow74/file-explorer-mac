@@ -529,3 +529,16 @@
 "Convert to" = "Converteren naar";
 "Resize (longest side)" = "Formaat wijzigen (langste zijde)";
 "Convert image" = "Afbeelding converteren";
+"Email" = "E-mail";
+"Website" = "Website";
+"Based on the original work by %@ (Apache License 2.0)." = "Gebaseerd op het oorspronkelijke werk van %@ (Apache License 2.0).";
+"Flat view" = "Platte weergave";
+"Folder sizes" = "Mapgrootten";
+"Disk usage" = "Schijfgebruik";
+"Analyse" = "Analyseren";
+"Analysing…" = "Bezig met analyseren…";
+"Open in this window" = "In dit venster openen";
+"%@ smaller files" = "%@ kleiner bestand|%@ kleinere bestanden";
+"%@ items scanned" = "%@ item gescand|%@ items gescand";
+"%@ files" = "%@ bestand|%@ bestanden";
+"Pick a folder or drive and analyse what takes up its space." = "Kies een map of station en analyseer wat ruimte inneemt.";

@@ -529,3 +529,16 @@
 "Convert to" = "Şuna dönüştür";
 "Resize (longest side)" = "Yeniden boyutlandır (uzun kenar)";
 "Convert image" = "Görüntüyü dönüştür";
+"Email" = "E-posta";
+"Website" = "Web sitesi";
+"Based on the original work by %@ (Apache License 2.0)." = "%@ tarafından yapılan özgün çalışmaya dayanır (Apache License 2.0).";
+"Flat view" = "Düz görünüm";
+"Folder sizes" = "Klasör boyutları";
+"Disk usage" = "Disk kullanımı";
+"Analyse" = "Çözümle";
+"Analysing…" = "Çözümleniyor…";
+"Open in this window" = "Bu pencerede aç";
+"%@ smaller files" = "%@ küçük dosya|%@ küçük dosya";
+"%@ items scanned" = "%@ öğe tarandı|%@ öğe tarandı";
+"%@ files" = "%@ dosya|%@ dosya";
+"Pick a folder or drive and analyse what takes up its space." = "Bir klasör veya sürücü seçin ve yer kaplayanları çözümleyin.";

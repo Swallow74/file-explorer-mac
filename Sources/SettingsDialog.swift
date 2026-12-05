@@ -382,17 +382,24 @@ extension SettingsDialog {
             Divider().overlay(Win.divider)
 
             VStack(alignment: .leading, spacing: 10) {
-                Text(tr("Created by %@", "Alex Degryse"))
+                Text(tr("Created by %@", "AlexTech"))
                     .font(Win.body(13, weight: .semibold))
                     .foregroundStyle(Win.text)
-                LinkRow(title: "linkedin.com/in/alexdegryse",
-                        subtitle: tr("Connect on LinkedIn"),
+                LinkRow(title: "info@alextech.ai",
+                        subtitle: tr("Email"),
                         icon: .people,
-                        url: "https://www.linkedin.com/in/alexdegryse")
-                LinkRow(title: "github.com/gmazaratti/windows-explorer-mac",
+                        url: "mailto:info@alextech.ai")
+                LinkRow(title: "www.alextech.ai",
+                        subtitle: tr("Website"),
+                        icon: .link,
+                        url: "https://www.alextech.ai/")
+                LinkRow(title: "github.com/Swallow74/file-explorer-mac",
                         subtitle: tr("Source code"),
                         icon: .code,
-                        url: "https://github.com/gmazaratti/windows-explorer-mac")
+                        url: "https://github.com/Swallow74/file-explorer-mac")
+                // Apache 2.0 NOTICE: the original author keeps a credit.
+                Text(tr("Based on the original work by %@ (Apache License 2.0).", "Alex Degryse"))
+                    .font(Win.body(10)).foregroundStyle(Win.textTertiary)
             }
             .padding(.vertical, 18)
 

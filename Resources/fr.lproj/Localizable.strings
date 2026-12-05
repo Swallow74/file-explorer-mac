@@ -529,3 +529,16 @@
 "Convert to" = "Convertir en";
 "Resize (longest side)" = "Redimensionner (plus grand côté)";
 "Convert image" = "Convertir l’image";
+"Email" = "E-mail";
+"Website" = "Site web";
+"Based on the original work by %@ (Apache License 2.0)." = "Basé sur l’œuvre originale de %@ (Apache License 2.0).";
+"Flat view" = "Vue à plat";
+"Folder sizes" = "Taille des dossiers";
+"Disk usage" = "Utilisation du disque";
+"Analyse" = "Analyser";
+"Analysing…" = "Analyse…";
+"Open in this window" = "Ouvrir dans cette fenêtre";
+"%@ smaller files" = "%@ fichier plus petit|%@ fichiers plus petits";
+"%@ items scanned" = "%@ élément analysé|%@ éléments analysés";
+"%@ files" = "%@ fichier|%@ fichiers";
+"Pick a folder or drive and analyse what takes up its space." = "Choisissez un dossier ou un lecteur et analysez ce qui occupe l’espace.";

@@ -81,6 +81,7 @@ enum Command: String, Codable, CaseIterable {
     case batchRename, compareFolders, connectServer, workspaces, toggleShelf, extractArchive, findDuplicates
     case properties, openTerminal, showInFinder
     case toggleHidden, toggleExtensions, toggleNavPane, toggleDetailsPane, togglePreviewPane
+    case flatView, folderSizes, diskUsage
     case fullScreen, openSettings
     case viewExtraLarge, viewLarge, viewMedium, viewSmall, viewList, viewDetails, viewTiles, viewContent
 
@@ -97,6 +98,9 @@ enum Command: String, Codable, CaseIterable {
         case .selectNone: return tr("Select none")
         case .invertSelection: return tr("Invert selection")
         case .selectPattern: return tr("Select by pattern")
+        case .flatView: return tr("Flat view")
+        case .folderSizes: return tr("Folder sizes")
+        case .diskUsage: return tr("Disk usage")
         case .findDuplicates: return tr("Find duplicate files")
         case .rename: return tr("Rename")
         case .delete: return tr("Delete (Recycle Bin)")
@@ -175,7 +179,7 @@ enum Command: String, Codable, CaseIterable {
             return "Navigation"
         case .showDesktop, .toggleDualPane, .switchPane, .swapPanes, .workspaces:
             return "Tabs & windows"
-        case .copyToOtherPane, .moveToOtherPane, .batchRename, .extractArchive, .findDuplicates:
+        case .copyToOtherPane, .moveToOtherPane, .batchRename, .extractArchive, .findDuplicates, .diskUsage:
             return "Files"
         case .compareFolders, .connectServer, .toggleShelf:
             return "Navigation"
@@ -199,6 +203,9 @@ enum Command: String, Codable, CaseIterable {
         case .invertSelection: return []
         case .selectPattern:  return [KeyChord(char: "g", ctrl: true)]
         case .findDuplicates: return []
+        case .flatView:       return [KeyChord(char: "f", ctrl: true, shift: true)]
+        case .folderSizes:    return []
+        case .diskUsage:      return []
         case .rename:         return [KeyChord(code: 120)]
         case .delete:         return [KeyChord(code: 117), KeyChord(code: 51, ctrl: true)]
         case .deletePermanent: return [KeyChord(code: 117, shift: true), KeyChord(code: 51, ctrl: true, shift: true)]

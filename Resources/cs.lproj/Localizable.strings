@@ -529,3 +529,16 @@
 "Convert to" = "Převést na";
 "Resize (longest side)" = "Změnit velikost (delší strana)";
 "Convert image" = "Převést obrázek";
+"Email" = "E-mail";
+"Website" = "Web";
+"Based on the original work by %@ (Apache License 2.0)." = "Založeno na původním díle autora %@ (Apache License 2.0).";
+"Flat view" = "Plochý pohled";
+"Folder sizes" = "Velikosti složek";
+"Disk usage" = "Využití disku";
+"Analyse" = "Analyzovat";
+"Analysing…" = "Analýza…";
+"Open in this window" = "Otevřít v tomto okně";
+"%@ smaller files" = "%@ menší soubor|%@ menší soubory|%@ menších souborů";
+"%@ items scanned" = "Prohledána %@ položka|Prohledány %@ položky|Prohledáno %@ položek";
+"%@ files" = "%@ soubor|%@ soubory|%@ souborů";
+"Pick a folder or drive and analyse what takes up its space." = "Vyberte složku nebo jednotku a zjistěte, co zabírá místo.";

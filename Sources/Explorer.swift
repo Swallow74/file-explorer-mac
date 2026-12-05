@@ -88,6 +88,8 @@ struct TabState: Identifiable {
     var searching: Bool = false
     var editing: String? = nil
     var scrollTarget: String? = nil
+    /// The folder shown flattened; flat view ends as soon as the tab leaves it.
+    var flatRoot: URL? = nil
 
     var location: Location { history[min(index, history.count - 1)] }
     var canGoBack: Bool { index > 0 }
@@ -365,6 +367,7 @@ final class Explorer: ObservableObject {
         case connectServer
         case workspaces
         case conflicts(ConflictPrompt)
+        case diskUsage(URL?)
         case selectPattern
         case duplicates
         var id: String {
@@ -381,6 +384,7 @@ final class Explorer: ObservableObject {
             case .conflicts(let c): return "conflicts-\(c.id)"
             case .selectPattern: return "pattern"
             case .duplicates: return "duplicates"
+            case .diskUsage(let u): return "du-\(u?.path ?? "")"
             }
         }
     }
@@ -413,6 +417,11 @@ final class Explorer: ObservableObject {
                 forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main, using: refresh),
             NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.didWakeNotification, object: nil, queue: .main, using: refresh),
+            NotificationCenter.default.addObserver(
+                forName: FolderSizes.changed, object: nil, queue: .main) { [weak self] _ in
+                guard let self, self.prefs.folderSizes, self.prefs.sortKey == .size, !self.tab.searching else { return }
+                self.resort()
+            },
         ]
     }
 
@@ -447,6 +456,19 @@ final class Explorer: ObservableObject {
             DispatchQueue.global(qos: .userInitiated).async {
                 let children = Archives.children(of: archive, at: inner)
                 DispatchQueue.main.async { self.apply(children, toTab: tabID, expecting: loc, gen: gen) }
+            }
+            return
+        }
+        if case .folder(let url) = loc, isFlat {
+            let tabID = tab.id
+            let showHidden = prefs.showHidden
+            if !quiet { waitingTab = tabID }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let children = Loader.flatContents(of: url, showHidden: showHidden)
+                DispatchQueue.main.async {
+                    if self.waitingTab == tabID, gen == self.loadGen { self.waitingTab = nil }
+                    self.apply(children, toTab: tabID, expecting: loc, gen: gen)
+                }
             }
             return
         }
@@ -1432,7 +1454,8 @@ final class Explorer: ObservableObject {
         if let m = statusMessage { return m }
         var n = tab.items.count
         if case .home = tab.location { n = Places.quickAccess.count + recentFiles.count }
-        return trp(n, "%@ item", "%@ items")
+        let count = trp(n, "%@ item", "%@ items")
+        return isFlat ? count + " · " + tr("Flat view") : count
     }
 
     var selectionText: String? {

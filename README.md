@@ -11,7 +11,7 @@ Same layout, same Fluent iconography, same keyboard shortcuts, driving the real 
 [![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-000000?style=flat-square&logo=apple)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-none-4CC2FF?style=flat-square)](#build)
-[![Tests](https://img.shields.io/badge/tests-209%20passing-6CCB5F?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-212%20passing-6CCB5F?style=flat-square)](#tests)
 [![Build](https://github.com/Swallow74/file-explorer-mac/actions/workflows/release.yml/badge.svg)](https://github.com/Swallow74/file-explorer-mac/actions/workflows/release.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-lightgrey?style=flat-square)](LICENSE)
 
@@ -79,6 +79,12 @@ Everything below is optional. Turn a feature off and the app is still the Explor
 **Checksums.** *Properties > Checksums* shows MD5, SHA-1 and SHA-256 of a file, computed in one pass off the main thread, each with a copy button. Paste a published hash into *Compare with* and it tells you which one matches.
 
 **Image conversion.** Right-click one or more images > *Convert image*: JPEG, PNG, HEIC or TIFF, or a downscale to 3840, 1920, 1280 or 640 px on the longest side keeping the format. Copies land next to the originals with their metadata and orientation, and Undo removes them.
+
+**Folder sizes.** *View > Show > Folder sizes* fills the Size column of Details for folders too, with their recursive size, computed two at a time in the background and remembered for five minutes; sorting by size then orders folders by it. Network volumes are left blank on purpose, so a NAS is never walked just to fill a column.
+
+**Flat view** (`Ctrl+Shift+F`). Shows every file below the current folder in one list, folders flattened away, each row naming the sub-folder it lives in. Sort, filter, select and act on them as usual; leaving the folder ends it. Capped at 50,000 files.
+
+**Disk usage.** *Tools > Disk usage*, or right-click a folder or drive. Scans the tree (hidden files included, without crossing into other volumes) and shows a squarified treemap next to a list with share bars; click a folder in either to drill in, *Up one level* to come back, *Open in this window* to go there.
 
 **Folder compare and sync.** Compare two trees, see what is only on one side and what differs, then copy one way — files that are newer at the destination are left alone. Defaults to the two panes when they are open.
 
@@ -157,6 +163,7 @@ Every shortcut works with **`Ctrl`** (as on Windows) *and* **`Cmd`** (as Mac mus
 | `Space` | Quick Look preview (`Space`/`Esc` closes) |
 | `Ctrl+Space` | Toggle the item in the selection |
 | `Ctrl+G` | Select by pattern |
+| `Ctrl+Shift+F` | Flat view |
 | `Alt+Enter` | Properties |
 
 </td><td valign="top">
@@ -277,6 +284,7 @@ Sources/
   BatchRename.swift    The rename rule and its dialog
   CompareSync.swift    Folder comparison and one-way sync
   Tools.swift          Select by pattern, checksums, duplicate finder, image conversion
+  DiskUsage.swift      Folder sizes column, flat view, disk usage scanner and treemap
   NetworkView.swift    Bonjour and LAN host discovery, share browsing
   RemoteServers.swift  Network shares, mounted by macOS itself
   Workspaces.swift     Saved pane and tab layouts
@@ -321,7 +329,7 @@ Two decisions worth calling out:
 WINEXP_SELFTEST=1 "build/File Explorer.app/Contents/MacOS/FileExplorer"
 ```
 
-Creates a scratch folder and drives the **real** key handler and file operations through copy, cut, paste, undo, rename (including the second-click rename), delete, restore, navigation, tabs, view modes, type-ahead, sorting, grouping and section folding, search, shortcut re-mapping, pinning and the Quick access order (including the payload of a sidebar drag), folder icons, right-click routing and the safety of archive extraction against crafted entry names. the language layer (every shipped language loads, keeps its placeholders and plural forms) checksums, pattern masks, the duplicate finder and image conversion, and **209 checks** in all. The suite is deterministic: it never depends on the order background transfers land in.
+Creates a scratch folder and drives the **real** key handler and file operations through copy, cut, paste, undo, rename (including the second-click rename), delete, restore, navigation, tabs, view modes, type-ahead, sorting, grouping and section folding, search, shortcut re-mapping, pinning and the Quick access order (including the payload of a sidebar drag), folder icons, right-click routing and the safety of archive extraction against crafted entry names. the language layer (every shipped language loads, keeps its placeholders and plural forms) checksums, pattern masks, the duplicate finder and image conversion, and the flat listing, the disk-usage tree and its treemap, and **212 checks** in all. The suite is deterministic: it never depends on the order background transfers land in.
 
 The suite runs **locally**, before a commit reaches GitHub:
 
@@ -333,7 +341,7 @@ A pre-push hook runs the same gate on every push to `main` (36 seconds, no queue
 
 GitHub Actions is kept for what it is uniquely good at: checking the **released artifact**. When a release is published, `.github/workflows/release.yml` compiles the source in a clean environment, runs the suite, then downloads the very zip the in-app updater serves and verifies its Developer ID signature, its notarization ticket and its staple, and runs the suite again **on the shipped binary**.
 
-Development helpers: `WINEXP_START=<path>` opens at a folder, `WINEXP_LANG=<code>` forces the interface language, `WINEXP_SNAPSHOT=<file.png>` writes a screenshot of the window, `WINEXP_SIZE=1400x900` opens at a given size, `WINEXP_TEST=menu:context|dialog:settings|dialog:checksums|duplicates|pattern|dialog:about|dual|dual-home|rename|archive|compare|marquee|drop` opens a particular menu, dialog or layout for inspection, and `WINEXP_DEMO=<dir>` drives the scripted tour that produces the animation at the top of this page.
+Development helpers: `WINEXP_START=<path>` opens at a folder, `WINEXP_LANG=<code>` forces the interface language, `WINEXP_SNAPSHOT=<file.png>` writes a screenshot of the window, `WINEXP_SIZE=1400x900` opens at a given size, `WINEXP_TEST=menu:context|dialog:settings|dialog:checksums|duplicates|pattern|disk-usage|flat|folder-sizes|dialog:about|dual|dual-home|rename|archive|compare|marquee|drop` opens a particular menu, dialog or layout for inspection, and `WINEXP_DEMO=<dir>` drives the scripted tour that produces the animation at the top of this page.
 
 ## Deliberate differences
 
@@ -349,7 +357,7 @@ Development helpers: `WINEXP_START=<path>` opens at a folder, `WINEXP_LANG=<code
 
 ## Changes in this fork
 
-Fork of [gmazaratti/windows-explorer-mac](https://github.com/gmazaratti/windows-explorer-mac), maintained by [Alessandro Del Rosso](https://github.com/Swallow74). Everything below was added on top of the original 1.0 code base.
+Developed and maintained by [AlexTech](https://www.alextech.ai/), starting from [gmazaratti/windows-explorer-mac](https://github.com/gmazaratti/windows-explorer-mac). Everything below was added on top of the original 1.0 code base.
 
 **File operations**
 - **Replace or Skip Files** dialog, as in Windows: replace, skip or keep both when the destination already has the names.
@@ -373,6 +381,9 @@ Fork of [gmazaratti/windows-explorer-mac](https://github.com/gmazaratti/windows-
 - **Duplicate finder**: size, partial hash, full SHA-256; auto-mark keeping the oldest or newest, trash with undo, never every copy.
 - **Checksums** tab in Properties (MD5, SHA-1, SHA-256) with copy buttons and a paste-to-verify field.
 - **Convert image** in the context menu: JPEG/PNG/HEIC/TIFF or downscale, metadata kept, undoable.
+- **Folder sizes** in the Details Size column (recursive, background, local volumes only), used when sorting by size.
+- **Flat view** (`Ctrl+Shift+F`): every file under the folder in one list, with its sub-folder shown.
+- **Disk usage** analyser: treemap plus share list, drill-down, no volume crossing.
 - Dialog buttons size to their label, so long translations no longer wrap.
 
 **macOS integration**
@@ -435,9 +446,9 @@ Ideas and behaviours borrowed from other open-source Mac explorers (MacXplorer, 
 
 ## Credits
 
-**Created by [Alex Degryse](https://www.linkedin.com/in/alexdegryse)**, [linkedin.com/in/alexdegryse](https://www.linkedin.com/in/alexdegryse) and [github.com/gmazaratti](https://github.com/gmazaratti)
+**Developed by [AlexTech](https://www.alextech.ai/)** · [info@alextech.ai](mailto:info@alextech.ai) · [github.com/Swallow74/file-explorer-mac](https://github.com/Swallow74/file-explorer-mac)
 
-**Fork and modifications by [Alessandro Del Rosso](https://github.com/Swallow74)**
+<sub>Based on the original [windows-explorer-mac](https://github.com/gmazaratti/windows-explorer-mac) by Alex Degryse, under the Apache License 2.0.</sub>
 
 Not affiliated with or endorsed by Microsoft. Windows, Windows 11, File Explorer, Segoe and Fluent are trademarks of Microsoft Corporation. All artwork in this project is original: the app icon is drawn from scratch by `Tools/MakeIcon.swift`, and the in-app iconography is original vector work laid out on Fluent's design grid.
 
@@ -445,11 +456,11 @@ Not affiliated with or endorsed by Microsoft. Windows, Windows 11, File Explorer
 
 [Apache License 2.0](LICENSE).
 
-- Copyright 2026 Alex Degryse (original work).
-- Modifications copyright 2026 Alessandro Del Rosso (this fork, see [Changes in this fork](#changes-in-this-fork)).
+- Copyright 2026 AlexTech (Alessandro Del Rosso), see [Changes in this fork](#changes-in-this-fork).
+- Original work copyright 2026 Alex Degryse.
 
 You are free to use, modify and redistribute it, including commercially. In
 return the licence requires that the [NOTICE](NOTICE) file travels with any copy
-or derivative you distribute, which credits Alex Degryse and links back to the
+or derivative you distribute, which credits the original author and links back to the
 original repository. If you ship it inside an app, that notice belongs in your
 acknowledgements screen.

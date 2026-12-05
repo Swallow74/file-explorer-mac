@@ -106,8 +106,18 @@ struct FileItem: Identifiable, Hashable {
     /// Windows Details view reports file size in whole KB, rounded up.
     var sizeText: String {
         guard !isDirectory || isPackage else { return "" }
-        let kb = max(1, Int64(ceil(Double(size) / 1024.0)))
+        return FileItem.kbText(size)
+    }
+
+    static func kbText(_ bytes: Int64) -> String {
+        let kb = max(1, Int64(ceil(Double(bytes) / 1024.0)))
         return "\(FileItem.grouped.string(from: NSNumber(value: kb)) ?? "\(kb)") KB"
+    }
+
+    /// Size used for sorting: a folder's recursive size once it is known.
+    var sortSize: Int64 {
+        guard isDirectory && !isPackage && Prefs.shared.folderSizes else { return size }
+        return FolderSizes.shared.bytes(url, request: false) ?? -1
     }
 
     var modifiedText: String { FileItem.winDate.string(from: modified) }
@@ -494,8 +504,8 @@ enum Loader {
                 cmp = a.typeName.localizedCompare(b.typeName)
                 if cmp == .orderedSame { cmp = nameCompare(a.name, b.name) }
             case .size:
-                cmp = a.size == b.size ? nameCompare(a.name, b.name)
-                                       : (a.size < b.size ? .orderedAscending : .orderedDescending)
+                let x = a.sortSize, y = b.sortSize
+                cmp = x == y ? nameCompare(a.name, b.name) : (x < y ? .orderedAscending : .orderedDescending)
             }
             if cmp == .orderedSame { return false }
             return ascending ? cmp == .orderedAscending : cmp == .orderedDescending
@@ -546,6 +556,7 @@ final class Prefs: ObservableObject {
     @Published var showAccountStatus: Bool { didSet { d.set(showAccountStatus, forKey: "showAccountStatus") } }
     @Published var dualPane: Bool { didSet { d.set(dualPane, forKey: "dualPane") } }
     @Published var showShelf: Bool { didSet { d.set(showShelf, forKey: "showShelf") } }
+    @Published var folderSizes: Bool { didSet { d.set(folderSizes, forKey: "folderSizes") } }
 
     private init() {
         d.register(defaults: [
@@ -553,7 +564,7 @@ final class Prefs: ObservableObject {
             "showNavPane": true, "showPreviewPane": false, "viewMode": ViewMode.details.rawValue,
             "sortKey": SortKey.name.rawValue, "sortAscending": true, "groupBy": "(None)",
             "itemCheckBoxes": false, "compactMode": false, "showAccountStatus": true,
-            "dualPane": false, "showShelf": false,
+            "dualPane": false, "showShelf": false, "folderSizes": false,
         ])
         showHidden = d.bool(forKey: "showHidden")
         showExtensions = d.bool(forKey: "showExtensions")
@@ -569,5 +580,6 @@ final class Prefs: ObservableObject {
         showAccountStatus = d.bool(forKey: "showAccountStatus")
         dualPane = d.bool(forKey: "dualPane")
         showShelf = d.bool(forKey: "showShelf")
+        folderSizes = d.bool(forKey: "folderSizes")
     }
 }

@@ -529,3 +529,16 @@
 "Convert to" = "Konvertera till";
 "Resize (longest side)" = "Ändra storlek (längsta sidan)";
 "Convert image" = "Konvertera bild";
+"Email" = "E-post";
+"Website" = "Webbplats";
+"Based on the original work by %@ (Apache License 2.0)." = "Baserat på originalverket av %@ (Apache License 2.0).";
+"Flat view" = "Platt vy";
+"Folder sizes" = "Mappstorlekar";
+"Disk usage" = "Diskanvändning";
+"Analyse" = "Analysera";
+"Analysing…" = "Analyserar…";
+"Open in this window" = "Öppna i det här fönstret";
+"%@ smaller files" = "%@ mindre fil|%@ mindre filer";
+"%@ items scanned" = "%@ objekt genomsökt|%@ objekt genomsökta";
+"%@ files" = "%@ fil|%@ filer";
+"Pick a folder or drive and analyse what takes up its space." = "Välj en mapp eller enhet och analysera vad som tar plats.";

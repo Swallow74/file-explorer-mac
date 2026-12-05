@@ -56,6 +56,9 @@ enum ContextMenus {
                                      icon: pinned ? .unpin : .pin) {
                 if pinned { settings.unpin(url) } else { settings.pin(url) }
             })
+            if !Loader.isRemote(url) {
+                entries.append(MenuEntry(title: tr("Disk usage"), icon: .drive) { ex.sheet = .diskUsage(url) })
+            }
             entries.append(MenuEntry(title: tr("Change icon…"), icon: .palette) {
                 ex.sheet = .folderIcon(sel[0])
             })

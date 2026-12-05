@@ -994,7 +994,9 @@ enum SelfTest {
             let one = trp(1, "%@ item", "%@ items"), many = trp(5, "%@ item", "%@ items")
             check("\(lang.code): plural forms resolve", one.contains("1") && many.contains("5"))
             let toolKeys = ["Select by pattern", "Find duplicate files", "Checksums", "Convert image",
-                            "Keep the oldest", "%1$@ groups · %2$@ wasted", "Compare with", "No match"]
+                            "Keep the oldest", "%1$@ groups · %2$@ wasted", "Compare with", "No match",
+                            "Disk usage", "Flat view", "Folder sizes", "Website", "%@ smaller files",
+                            "Based on the original work by %@ (Apache License 2.0)."]
             check("\(lang.code): file tools translated", toolKeys.allSatisfy { L10n.translation($0) != nil })
         }
         L10n.select("ru")
@@ -1039,6 +1041,23 @@ enum SelfTest {
         let jpg = ImageTools.convert(png, to: .jpeg, maxPixel: nil)
         let small = ImageTools.convert(png, to: nil, maxPixel: 100)
         let smallSize = small.flatMap { NSImage(contentsOf: $0) }.map { $0.representations.first.map { ($0.pixelsWide, $0.pixelsHigh) } } ?? nil
+        let flat = Loader.flatContents(of: dir, showHidden: false).map(\.url.lastPathComponent)
+        check("flat view lists the files of every sub-folder and no folders",
+              Set(flat).isSuperset(of: ["two.bin", "abc copy.txt", "one.bin"]) && !flat.contains("sub"))
+        let tree = DiskScanner.scan(dir, token: CancelToken()) { _ in }
+        let sub = tree.children.first { $0.isDirectory && $0.name == "sub" }
+        check("disk usage: sizes add up the tree, largest first",
+              tree.size >= 3 * 200_000 && sub != nil && tree.size == tree.children.reduce(0) { $0 + $1.size }
+              && zip(tree.children, tree.children.dropFirst()).allSatisfy { $0.size >= $1.size }
+              && sub?.parent === tree)
+        let tiles = DiskScanner.squarify([6, 6, 4, 3, 2, 2, 1], in: CGRect(x: 0, y: 0, width: 600, height: 400))
+        let area = tiles.reduce(0) { $0 + $1.width * $1.height }
+        let inside = tiles.allSatisfy { $0.minX >= -0.01 && $0.minY >= -0.01 && $0.maxX <= 600.01 && $0.maxY <= 400.01 }
+        let overlap = tiles.indices.contains { i in tiles.indices.contains { j in
+            j > i && tiles[i].insetBy(dx: 0.5, dy: 0.5).intersects(tiles[j].insetBy(dx: 0.5, dy: 0.5)) } }
+        check("treemap tiles fill the area without overlapping, proportional to size",
+              abs(area - 240_000) < 1 && inside && !overlap
+              && abs(tiles[0].width * tiles[0].height - 240_000 * 6 / 24) < 1)
         check("images: convert to JPEG and downscale keeping the format and ratio",
               jpg?.lastPathComponent == "pic.jpg" && small?.lastPathComponent == "pic (100px).png"
               && smallSize?.0 == 100 && smallSize?.1 == 50)

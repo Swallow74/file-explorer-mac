@@ -149,6 +149,14 @@ struct ContentView: View {
                 ex.sheet = .duplicates
             case "pattern":
                 ex.sheet = .selectPattern
+            case "disk-usage":
+                ex.sheet = .diskUsage(nil)
+            case "flat":
+                ex.toggleFlat()
+            case "folder-sizes":
+                Prefs.shared.folderSizes = true
+                Prefs.shared.viewMode = .details
+                ex.reload()
             case "commands":
                 SettingsDialog.initialTab = 4
                 ex.sheet = .settings
@@ -292,6 +300,8 @@ struct DialogHost: View {
             SelectPatternDialog(ex: ex) { ex.sheet = nil }
         case .duplicates:
             DuplicatesDialog(ex: ex, maxHeight: maxHeight) { ex.sheet = nil }
+        case .diskUsage(let url):
+            DiskUsageDialog(ex: ex, start: url, maxHeight: maxHeight) { ex.sheet = nil }
         }
     }
 }

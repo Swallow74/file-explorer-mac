@@ -475,6 +475,9 @@ enum Keys {
         case .compareFolders: ex.sheet = .compare
         case .selectPattern: ex.sheet = .selectPattern
         case .findDuplicates: ex.sheet = .duplicates
+        case .flatView: ex.toggleFlat()
+        case .folderSizes: prefs.folderSizes.toggle(); ex.resort()
+        case .diskUsage: ex.sheet = .diskUsage(nil)
         case .connectServer: ex.sheet = .connectServer
         case .workspaces: ex.sheet = .workspaces
         case .toggleShelf: prefs.showShelf.toggle()

@@ -655,6 +655,7 @@ struct DetailsRow: View {
     let columns: DetailColumns
     @State private var hovering = false
     @ObservedObject private var prefs = Prefs.shared
+    @ObservedObject private var folderSizes = FolderSizes.shared
 
     private var selected: Bool { flags.selected }
     private var cutOut: Bool { flags.cutOut }
@@ -679,6 +680,12 @@ struct DetailsRow: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .opacity(cutOut ? 0.45 : 1)
+                        .layoutPriority(1)
+                    if let sub = ex.flatSubfolder(item), !sub.isEmpty {
+                        Text(sub)
+                            .font(Win.body(11)).foregroundStyle(Win.textTertiary)
+                            .lineLimit(1).truncationMode(.head)
+                    }
                     TagDots(tags: item.tags)
                 }
             }
@@ -702,7 +709,7 @@ struct DetailsRow: View {
             }
 
             if let width = columns.size {
-                Text(item.sizeText)
+                Text(item.isDirectory && !item.isPackage && prefs.folderSizes ? FolderSizes.shared.text(item) : item.sizeText)
                     .font(Win.body(12)).foregroundStyle(Win.textSecondary)
                     .lineLimit(1)
                     .padding(.trailing, 10)

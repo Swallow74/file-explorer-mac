@@ -529,3 +529,16 @@
 "Convert to" = "Преобразовать в";
 "Resize (longest side)" = "Изменить размер (длинная сторона)";
 "Convert image" = "Преобразовать изображение";
+"Email" = "Эл. почта";
+"Website" = "Веб-сайт";
+"Based on the original work by %@ (Apache License 2.0)." = "На основе оригинальной работы %@ (Apache License 2.0).";
+"Flat view" = "Плоский вид";
+"Folder sizes" = "Размеры папок";
+"Disk usage" = "Использование диска";
+"Analyse" = "Анализировать";
+"Analysing…" = "Анализ…";
+"Open in this window" = "Открыть в этом окне";
+"%@ smaller files" = "%@ файл поменьше|%@ файла поменьше|%@ файлов поменьше";
+"%@ items scanned" = "Просмотрен %@ элемент|Просмотрено %@ элемента|Просмотрено %@ элементов";
+"%@ files" = "%@ файл|%@ файла|%@ файлов";
+"Pick a folder or drive and analyse what takes up its space." = "Выберите папку или диск и узнайте, что занимает место.";

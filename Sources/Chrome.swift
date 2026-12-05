@@ -617,6 +617,8 @@ struct CommandBar: View {
         entries.append(MenuEntry(title: tr("Compact view"), checked: prefs.compactMode) {
             prefs.compactMode.toggle()
         })
+        entries.append(MenuEntry(title: tr("Flat view"), shortcut: Settings.shared.display(for: .flatView),
+                                 enabled: ex.currentDirectory != nil, checked: ex.isFlat) { ex.toggleFlat() })
         entries.append(.sep())
         entries.append(MenuEntry(title: tr("Show"), icon: .eye, submenu: [
             MenuEntry(title: tr("Navigation pane"), checked: prefs.showNavPane) { prefs.showNavPane.toggle() },
@@ -624,6 +626,7 @@ struct CommandBar: View {
             MenuEntry(title: tr("Preview pane"), shortcut: Settings.shared.display(for: .togglePreviewPane), checked: prefs.showPreviewPane) { prefs.showPreviewPane.toggle() },
             .sep(),
             MenuEntry(title: tr("Item check boxes"), checked: prefs.itemCheckBoxes) { prefs.itemCheckBoxes.toggle() },
+            MenuEntry(title: tr("Folder sizes"), checked: prefs.folderSizes) { prefs.folderSizes.toggle(); ex.resort() },
             MenuEntry(title: tr("File name extensions"), checked: prefs.showExtensions) { prefs.showExtensions.toggle() },
             MenuEntry(title: tr("Hidden items"), shortcut: Settings.shared.display(for: .toggleHidden), checked: prefs.showHidden) {
                 prefs.showHidden.toggle(); ex.reload()
@@ -680,6 +683,7 @@ struct CommandBar: View {
                     ex.sheet = .batchRename(ex.selectedItems)
                 },
                 MenuEntry(title: tr("Compare and sync folders"), icon: .view) { ex.sheet = .compare },
+                MenuEntry(title: tr("Disk usage"), icon: .drive) { ex.sheet = .diskUsage(nil) },
                 MenuEntry(title: tr("Find duplicate files"), icon: .search,
                           enabled: ex.currentDirectory != nil) { ex.sheet = .duplicates },
                 MenuEntry(title: tr("Extract archive"), icon: .compress,

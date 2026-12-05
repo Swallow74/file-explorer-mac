@@ -529,3 +529,16 @@
 "Convert to" = "変換先";
 "Resize (longest side)" = "サイズ変更 (長辺)";
 "Convert image" = "画像を変換";
+"Email" = "メール";
+"Website" = "Web サイト";
+"Based on the original work by %@ (Apache License 2.0)." = "%@ によるオリジナル作品に基づいています (Apache License 2.0)。";
+"Flat view" = "フラット表示";
+"Folder sizes" = "フォルダーのサイズ";
+"Disk usage" = "ディスク使用量";
+"Analyse" = "分析";
+"Analysing…" = "分析中…";
+"Open in this window" = "このウィンドウで開く";
+"%@ smaller files" = "%@ 個の小さいファイル";
+"%@ items scanned" = "%@ 個の項目をスキャン";
+"%@ files" = "%@ 個のファイル";
+"Pick a folder or drive and analyse what takes up its space." = "フォルダーまたはドライブを選んで、容量を占めているものを分析します。";

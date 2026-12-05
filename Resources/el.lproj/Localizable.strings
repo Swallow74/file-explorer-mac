@@ -529,3 +529,16 @@
 "Convert to" = "Μετατροπή σε";
 "Resize (longest side)" = "Αλλαγή μεγέθους (μεγαλύτερη πλευρά)";
 "Convert image" = "Μετατροπή εικόνας";
+"Email" = "Email";
+"Website" = "Ιστότοπος";
+"Based on the original work by %@ (Apache License 2.0)." = "Βασίζεται στο αρχικό έργο του %@ (Apache License 2.0).";
+"Flat view" = "Επίπεδη προβολή";
+"Folder sizes" = "Μεγέθη φακέλων";
+"Disk usage" = "Χρήση δίσκου";
+"Analyse" = "Ανάλυση";
+"Analysing…" = "Ανάλυση…";
+"Open in this window" = "Άνοιγμα σε αυτό το παράθυρο";
+"%@ smaller files" = "%@ μικρότερο αρχείο|%@ μικρότερα αρχεία";
+"%@ items scanned" = "Σαρώθηκε %@ στοιχείο|Σαρώθηκαν %@ στοιχεία";
+"%@ files" = "%@ αρχείο|%@ αρχεία";
+"Pick a folder or drive and analyse what takes up its space." = "Επιλέξτε φάκελο ή μονάδα δίσκου και αναλύστε τι καταλαμβάνει χώρο.";
