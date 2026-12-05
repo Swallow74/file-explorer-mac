@@ -134,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var scrollMonitor: Any?
     private var rightClickMonitor: Any?
     private var marqueeMonitor: Any?
+    private var blurMonitor: Any?
     /// Set when the launch came from "open this folder" / a reveal request:
     /// that event already opened a window, so the default Home one is skipped.
     var openedFromEvent = false
@@ -245,6 +246,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Item taps read the modifiers from the press, not from the moment the
         // tap resolves, so a quick Shift-click still extends the selection.
         ClickModifiers.shared.install()
+        // SwiftUI views never claim first responder, so a click on the listing
+        // leaves the address bar, the search box or a rename field holding
+        // the keyboard: Space, Cmd+Backspace and every other shortcut would
+        // go on typing into it. A click outside the field ends the edit.
+        blurMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { event in
+            TextFocus.endOnClickOutside(event)
+            return event
+        }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, let ex = AppState.shared.active else { return event }
             let handled = Keys.handle(event, ex: ex, editingText: self.editingText)
@@ -276,6 +286,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let i = modes.firstIndex(of: prefs.viewMode) ?? 0
             prefs.viewMode = modes[up ? min(modes.count - 1, i + 1) : max(0, i - 1)]
             return nil
+        }
+    }
+}
+
+enum TextFocus {
+    static func endOnClickOutside(_ event: NSEvent) {
+        guard let w = NSApp.keyWindow, let editor = w.firstResponder as? NSTextView,
+              editor.isFieldEditor, let field = editor.delegate as? NSView else { return }
+        if event.window === w, let hit = w.contentView?.hitTest(event.locationInWindow),
+           hit === field || hit.isDescendant(of: field) { return }
+        // After the click is delivered: resigning a SwiftUI field mid-click
+        // re-renders the view under the pointer and the click is lost. A
+        // click that moved focus into another field leaves that one alone.
+        DispatchQueue.main.async {
+            guard w.firstResponder === editor, editor.delegate === field as AnyObject else { return }
+            w.makeFirstResponder(nil)
         }
     }
 }

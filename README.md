@@ -365,6 +365,7 @@ Fork of [gmazaratti/windows-explorer-mac](https://github.com/gmazaratti/windows-
 - **Services menu**, **AirDrop**, *Show package contents*, **Spotlight** content search, Recycle Bin *Restore* and *Empty Recycle Bin*.
 
 **Navigation and views**
+- **Keyboard never stuck in a text field**: a click on the listing (or anywhere outside the field) ends editing in the address bar, the search box or an inline rename, as Windows does. Before, the field kept the keyboard, so Space typed into the search instead of opening Quick Look and `Cmd+Backspace` erased text instead of deleting the file.
 - **Address bar right-click**: right-clicking the breadcrumb bar opens a *Copy path* menu that puts the current folder's path on the clipboard.
 - **Nav bar matches Windows 11**: a `⌄` history button between forward and up opens the tab's whole navigation history with the current page checked, and Refresh now sits after the address bar (before the search box) instead of beside the arrows.
 - **Sidebar favourites**: drag a folder onto the navigation pane (not onto a row) to pin it, as in the Finder; right-click > *Unpin from Quick access* removes it; the sidebar updates at once.

@@ -375,13 +375,14 @@ struct SearchBox: View {
         HStack(spacing: 6) {
             TextField(tr("Search %@", ex.tab.location.title), text: Binding(
                 get: { ex.tab.search },
-                set: { ex.updateSearch($0) }
+                // Blur re-sends the same text; re-running the search then
+                // would wipe the selection the click just made.
+                set: { if $0 != ex.tab.search { ex.updateSearch($0) } }
             ))
             .textFieldStyle(.plain)
             .font(Win.body(12))
             .foregroundStyle(Win.text)
             .focused($focused)
-            .onSubmit { ex.updateSearch(ex.tab.search) }
 
             if !ex.tab.search.isEmpty {
                 Button {
