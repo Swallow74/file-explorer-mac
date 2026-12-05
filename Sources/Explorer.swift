@@ -365,6 +365,8 @@ final class Explorer: ObservableObject {
         case connectServer
         case workspaces
         case conflicts(ConflictPrompt)
+        case selectPattern
+        case duplicates
         var id: String {
             switch self {
             case .properties(let i): return "props-\(i.count)-\(i.first?.id ?? "")"
@@ -377,6 +379,8 @@ final class Explorer: ObservableObject {
             case .connectServer: return "connect"
             case .workspaces: return "workspaces"
             case .conflicts(let c): return "conflicts-\(c.id)"
+            case .selectPattern: return "pattern"
+            case .duplicates: return "duplicates"
             }
         }
     }

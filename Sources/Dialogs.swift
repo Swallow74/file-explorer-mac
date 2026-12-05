@@ -52,7 +52,10 @@ struct WinDialogButton: View {
         Text(title)
             .font(Win.body(12))
             .foregroundStyle(primary ? Win.textOnAccent : Win.text)
-            .frame(width: 96, height: 32)
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .frame(minWidth: 96, minHeight: 32, maxHeight: 32)
+            .fixedSize()
             .background(
                 WinRR(radius: 4).fill(
                     primary ? (hovering ? Win.accentSecondary : Win.accent)
@@ -72,7 +75,9 @@ struct PropertiesDialog: View {
     let items: [FileItem]
     var maxHeight: CGFloat = 340
     let onClose: () -> Void
-    @State private var tab = 0
+    @State var tab = PropertiesDialog.testTab
+    /// Test hook: the tab the next dialog opens on.
+    nonisolated(unsafe) static var testTab = 0
     @State private var computed: (bytes: Int64, files: Int, folders: Int)?
 
     private var single: FileItem? { items.count == 1 ? items[0] : nil }
@@ -86,14 +91,15 @@ struct PropertiesDialog: View {
         WinDialog(title: tr("%@ Properties", titleName), width: 420, onClose: onClose) {
             VStack(spacing: 0) {
                 HStack(spacing: 22) {
-                    ForEach(Array([tr("General"), tr("Details")].enumerated()), id: \.offset) { i, name in
+                    ForEach(Array(tabNames.enumerated()), id: \.offset) { i, name in
                         VStack(spacing: 4) {
                             Text(name)
                                 .font(Win.body(12))
                                 .foregroundStyle(tab == i ? Win.text : Win.textSecondary)
                             Capsule().fill(tab == i ? Win.accent : .clear).frame(height: 2)
                         }
-                        .frame(width: 66)
+                        .frame(minWidth: 66)
+                        .fixedSize()
                         .contentShape(Rectangle())
                         .onTapGesture { tab = i }
                     }
@@ -105,7 +111,8 @@ struct PropertiesDialog: View {
                 Divider().overlay(Win.divider)
 
                 ScrollView {
-                    if tab == 0 { general } else { details }
+                    if tab == 0 { general } else if tab == 1 { details }
+                    else if let single { ChecksumsView(url: single.url) }
                 }
                 .frame(height: min(340, maxHeight))
             }
@@ -114,6 +121,11 @@ struct PropertiesDialog: View {
             WinDialogButton(title: tr("Cancel"), action: onClose)
         }
         .onAppear(perform: computeSize)
+    }
+
+    private var tabNames: [String] {
+        let hashable = single.map { !$0.isDirectory && !Loader.isRemote($0.url) } ?? false
+        return [tr("General"), tr("Details")] + (hashable ? [tr("Checksums")] : [])
     }
 
     private var titleName: String {

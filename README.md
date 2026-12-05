@@ -11,7 +11,7 @@ Same layout, same Fluent iconography, same keyboard shortcuts, driving the real 
 [![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-000000?style=flat-square&logo=apple)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-none-4CC2FF?style=flat-square)](#build)
-[![Tests](https://img.shields.io/badge/tests-171%20passing-6CCB5F?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-209%20passing-6CCB5F?style=flat-square)](#tests)
 [![Build](https://github.com/Swallow74/file-explorer-mac/actions/workflows/release.yml/badge.svg)](https://github.com/Swallow74/file-explorer-mac/actions/workflows/release.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-lightgrey?style=flat-square)](LICENSE)
 
@@ -71,6 +71,14 @@ Everything below is optional. Turn a feature off and the app is still the Explor
 **Archive browsing.** Double-click a zip or a tarball and walk into it like a folder. Open a file inside and it is extracted to a scratch folder first. Extract the whole thing, or just the selection, from the command bar. Zip and the tar family are supported, through the system's own `bsdtar`. RAR and 7z are not, because macOS ships no tool for them.
 
 **Batch rename** (`Ctrl+Shift+R`). Find and replace, prefix, suffix, numbering, case, extension, with a live preview and clash detection before anything is touched. It lands on the undo stack as one step.
+
+**Select by pattern** (`Ctrl+G`). Total Commander's mask selection: `*.jpg; *.png`, `?` for one character, a bare word for "name contains". Adds to or removes from the current selection, with a live count of what matches.
+
+**Find duplicate files.** *Tools > Find duplicate files* scans a folder tree (the current one by default) for byte-identical files: sizes first, then a hash of the first 64 KB, then a full SHA-256, so a 50 GB folder is not read twice. Groups are listed largest waste first; *Keep the oldest* or *Keep the newest* marks the rest, and *Move to Recycle Bin* sends them there with undo. It never trashes every copy of a group.
+
+**Checksums.** *Properties > Checksums* shows MD5, SHA-1 and SHA-256 of a file, computed in one pass off the main thread, each with a copy button. Paste a published hash into *Compare with* and it tells you which one matches.
+
+**Image conversion.** Right-click one or more images > *Convert image*: JPEG, PNG, HEIC or TIFF, or a downscale to 3840, 1920, 1280 or 640 px on the longest side keeping the format. Copies land next to the originals with their metadata and orientation, and Undo removes them.
 
 **Folder compare and sync.** Compare two trees, see what is only on one side and what differs, then copy one way — files that are newer at the destination are left alone. Defaults to the two panes when they are open.
 
@@ -148,6 +156,7 @@ Every shortcut works with **`Ctrl`** (as on Windows) *and* **`Cmd`** (as Mac mus
 | `Enter` | Open |
 | `Space` | Quick Look preview (`Space`/`Esc` closes) |
 | `Ctrl+Space` | Toggle the item in the selection |
+| `Ctrl+G` | Select by pattern |
 | `Alt+Enter` | Properties |
 
 </td><td valign="top">
@@ -267,6 +276,7 @@ Sources/
   Archives.swift       Reading and extracting zip and tar archives
   BatchRename.swift    The rename rule and its dialog
   CompareSync.swift    Folder comparison and one-way sync
+  Tools.swift          Select by pattern, checksums, duplicate finder, image conversion
   NetworkView.swift    Bonjour and LAN host discovery, share browsing
   RemoteServers.swift  Network shares, mounted by macOS itself
   Workspaces.swift     Saved pane and tab layouts
@@ -311,7 +321,7 @@ Two decisions worth calling out:
 WINEXP_SELFTEST=1 "build/File Explorer.app/Contents/MacOS/FileExplorer"
 ```
 
-Creates a scratch folder and drives the **real** key handler and file operations through copy, cut, paste, undo, rename (including the second-click rename), delete, restore, navigation, tabs, view modes, type-ahead, sorting, grouping and section folding, search, shortcut re-mapping, pinning and the Quick access order (including the payload of a sidebar drag), folder icons, right-click routing and the safety of archive extraction against crafted entry names. the language layer (every shipped language loads, keeps its placeholders and plural forms) and **183 checks** in all. The suite is deterministic: it never depends on the order background transfers land in.
+Creates a scratch folder and drives the **real** key handler and file operations through copy, cut, paste, undo, rename (including the second-click rename), delete, restore, navigation, tabs, view modes, type-ahead, sorting, grouping and section folding, search, shortcut re-mapping, pinning and the Quick access order (including the payload of a sidebar drag), folder icons, right-click routing and the safety of archive extraction against crafted entry names. the language layer (every shipped language loads, keeps its placeholders and plural forms) checksums, pattern masks, the duplicate finder and image conversion, and **209 checks** in all. The suite is deterministic: it never depends on the order background transfers land in.
 
 The suite runs **locally**, before a commit reaches GitHub:
 
@@ -323,7 +333,7 @@ A pre-push hook runs the same gate on every push to `main` (36 seconds, no queue
 
 GitHub Actions is kept for what it is uniquely good at: checking the **released artifact**. When a release is published, `.github/workflows/release.yml` compiles the source in a clean environment, runs the suite, then downloads the very zip the in-app updater serves and verifies its Developer ID signature, its notarization ticket and its staple, and runs the suite again **on the shipped binary**.
 
-Development helpers: `WINEXP_START=<path>` opens at a folder, `WINEXP_LANG=<code>` forces the interface language, `WINEXP_SNAPSHOT=<file.png>` writes a screenshot of the window, `WINEXP_SIZE=1400x900` opens at a given size, `WINEXP_TEST=menu:context|dialog:settings|dialog:about|dual|dual-home|rename|archive|compare|marquee|drop` opens a particular menu, dialog or layout for inspection, and `WINEXP_DEMO=<dir>` drives the scripted tour that produces the animation at the top of this page.
+Development helpers: `WINEXP_START=<path>` opens at a folder, `WINEXP_LANG=<code>` forces the interface language, `WINEXP_SNAPSHOT=<file.png>` writes a screenshot of the window, `WINEXP_SIZE=1400x900` opens at a given size, `WINEXP_TEST=menu:context|dialog:settings|dialog:checksums|duplicates|pattern|dialog:about|dual|dual-home|rename|archive|compare|marquee|drop` opens a particular menu, dialog or layout for inspection, and `WINEXP_DEMO=<dir>` drives the scripted tour that produces the animation at the top of this page.
 
 ## Deliberate differences
 
@@ -357,6 +367,13 @@ Fork of [gmazaratti/windows-explorer-mac](https://github.com/gmazaratti/windows-
 - **Renaming cannot escape a folder.** Names containing `/` or equal to `.`/`..` (typed inline or produced by a batch-replace) are rejected before the move runs — previously `moveItem` resolved them and the file left the folder.
 - **Sync is a one-way copy that never destroys:** files newer at the destination are left alone, the trashing of replaced files happens off the main thread, and the queueing of the copy is reported back when it lands.
 - **Deletes on shares never freeze the window**: trashing or permanently removing items on SMB/NAS runs on a worker with the "waiting for server" card over the pane, exactly like a slow listing.
+
+**Power tools**
+- **Select by pattern** (`Ctrl+G`) with `*`/`?` masks, several separated by `;`.
+- **Duplicate finder**: size, partial hash, full SHA-256; auto-mark keeping the oldest or newest, trash with undo, never every copy.
+- **Checksums** tab in Properties (MD5, SHA-1, SHA-256) with copy buttons and a paste-to-verify field.
+- **Convert image** in the context menu: JPEG/PNG/HEIC/TIFF or downscale, metadata kept, undoable.
+- Dialog buttons size to their label, so long translations no longer wrap.
 
 **macOS integration**
 - **Thumbnails for far more formats**: images are decoded by content through ImageIO (a JPEG saved as `.webp` used to show only a generic icon, because Quick Look trusts the extension), with Quick Look as the fallback and the route for documents, text, code, audio, fonts and the rest; files nothing can draw are asked once, not on every redraw.

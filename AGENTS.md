@@ -36,7 +36,7 @@ means: commit → push → **create a GitHub release**.
   Apple Silicon only). `WINEXP_SELFTEST=1` runs the self-test
   suite (must stay green: it covers grouping, l10n, archives, tabs…).
 - **`./Tools/check.sh` is the gate**: build + self-test, non-zero exit on
-  failure (~36 s, 171 checks). A pre-push hook (`.githooks/pre-push`, enabled
+  failure (~36 s, 209 checks). A pre-push hook (`.githooks/pre-push`, enabled
   with `git config core.hooksPath .githooks`) runs it on every push to
   `main` and blocks the push if a check fails. `git push --no-verify` or
   `FE_SKIP_PREPUSH=1` skips it. **Run it before committing**, so nothing

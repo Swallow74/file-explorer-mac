@@ -473,6 +473,8 @@ enum Keys {
             let selection = ex.selectedItems
             if selection.isEmpty { NSSound.beep() } else { ex.sheet = .batchRename(selection) }
         case .compareFolders: ex.sheet = .compare
+        case .selectPattern: ex.sheet = .selectPattern
+        case .findDuplicates: ex.sheet = .duplicates
         case .connectServer: ex.sheet = .connectServer
         case .workspaces: ex.sheet = .workspaces
         case .toggleShelf: prefs.showShelf.toggle()

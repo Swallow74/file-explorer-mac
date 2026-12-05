@@ -653,6 +653,8 @@ struct CommandBar: View {
             MenuEntry(title: tr("Select all"), icon: .selectAll, shortcut: Settings.shared.display(for: .selectAll)) { ex.selectAll() },
             MenuEntry(title: tr("Select none"), shortcut: Settings.shared.display(for: .selectNone)) { ex.selectNone() },
             MenuEntry(title: tr("Invert selection")) { ex.invertSelection() },
+            MenuEntry(title: tr("Select by pattern"), icon: .filter,
+                      shortcut: Settings.shared.display(for: .selectPattern)) { ex.sheet = .selectPattern },
             .sep(),
             MenuEntry(title: tr("Show desktop"), icon: .desktop,
                       shortcut: Settings.shared.display(for: .showDesktop)) { DesktopReveal.toggle() },
@@ -678,6 +680,8 @@ struct CommandBar: View {
                     ex.sheet = .batchRename(ex.selectedItems)
                 },
                 MenuEntry(title: tr("Compare and sync folders"), icon: .view) { ex.sheet = .compare },
+                MenuEntry(title: tr("Find duplicate files"), icon: .search,
+                          enabled: ex.currentDirectory != nil) { ex.sheet = .duplicates },
                 MenuEntry(title: tr("Extract archive"), icon: .compress,
                           enabled: ex.isInsideArchive
                               || ex.selectedItems.contains { Archives.isArchive($0.url) }) {

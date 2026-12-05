@@ -110,6 +110,7 @@ enum ContextMenus {
         }
         entries.append(MenuEntry(title: tr("Copy as path"), icon: .copy,
                                  shortcut: Settings.shared.display(for: .copyPath)) { ex.copyPath() })
+        if !ex.isInsideArchive, sel.allSatisfy(ImageTools.isImage) { entries.append(ImageTools.menu(ex, sel)) }
         entries.append(MenuEntry(title: tr("Compress to ZIP file"), icon: .compress) { ex.zipSelection() })
         entries.append(MenuEntry(title: tr("Create shortcut"), icon: .link) {
             guard let dir = ex.currentDirectory else { return }

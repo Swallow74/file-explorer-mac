@@ -71,14 +71,14 @@ struct KeyChord: Codable, Hashable {
 enum Command: String, Codable, CaseIterable {
     case copy, cut, paste, pasteShortcut, copyPath
     case undo, redo
-    case selectAll, selectNone, invertSelection
+    case selectAll, selectNone, invertSelection, selectPattern
     case rename, delete, deletePermanent, newFolder, newTextDocument, compress, createShortcut
     case newTab, closeTab, reopenTab, nextTab, prevTab, newWindow
     case refresh, back, forward, up, focusAddress, focusSearch
     case goHome, goDesktop, goDownloads, goDocuments, goPictures, goMusic, goVideos, goThisPC
     case showDesktop
     case toggleDualPane, switchPane, swapPanes, copyToOtherPane, moveToOtherPane
-    case batchRename, compareFolders, connectServer, workspaces, toggleShelf, extractArchive
+    case batchRename, compareFolders, connectServer, workspaces, toggleShelf, extractArchive, findDuplicates
     case properties, openTerminal, showInFinder
     case toggleHidden, toggleExtensions, toggleNavPane, toggleDetailsPane, togglePreviewPane
     case fullScreen, openSettings
@@ -96,6 +96,8 @@ enum Command: String, Codable, CaseIterable {
         case .selectAll: return tr("Select all")
         case .selectNone: return tr("Select none")
         case .invertSelection: return tr("Invert selection")
+        case .selectPattern: return tr("Select by pattern")
+        case .findDuplicates: return tr("Find duplicate files")
         case .rename: return tr("Rename")
         case .delete: return tr("Delete (Recycle Bin)")
         case .deletePermanent: return tr("Delete permanently")
@@ -160,7 +162,7 @@ enum Command: String, Codable, CaseIterable {
         switch self {
         case .copy, .cut, .paste, .pasteShortcut, .copyPath, .undo, .redo:
             return "Clipboard"
-        case .selectAll, .selectNone, .invertSelection:
+        case .selectAll, .selectNone, .invertSelection, .selectPattern:
             return "Selection"
         case .rename, .delete, .deletePermanent, .newFolder, .newTextDocument, .compress, .createShortcut:
             return "Files"
@@ -173,7 +175,7 @@ enum Command: String, Codable, CaseIterable {
             return "Navigation"
         case .showDesktop, .toggleDualPane, .switchPane, .swapPanes, .workspaces:
             return "Tabs & windows"
-        case .copyToOtherPane, .moveToOtherPane, .batchRename, .extractArchive:
+        case .copyToOtherPane, .moveToOtherPane, .batchRename, .extractArchive, .findDuplicates:
             return "Files"
         case .compareFolders, .connectServer, .toggleShelf:
             return "Navigation"
@@ -195,6 +197,8 @@ enum Command: String, Codable, CaseIterable {
         case .selectAll:      return [KeyChord(char: "a", ctrl: true)]
         case .selectNone:     return [KeyChord(char: "a", ctrl: true, shift: true)]
         case .invertSelection: return []
+        case .selectPattern:  return [KeyChord(char: "g", ctrl: true)]
+        case .findDuplicates: return []
         case .rename:         return [KeyChord(code: 120)]
         case .delete:         return [KeyChord(code: 117), KeyChord(code: 51, ctrl: true)]
         case .deletePermanent: return [KeyChord(code: 117, shift: true), KeyChord(code: 51, ctrl: true, shift: true)]

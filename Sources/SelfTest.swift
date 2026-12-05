@@ -993,6 +993,9 @@ enum SelfTest {
                   && !tr(sample, "A", "B").contains("%"))
             let one = trp(1, "%@ item", "%@ items"), many = trp(5, "%@ item", "%@ items")
             check("\(lang.code): plural forms resolve", one.contains("1") && many.contains("5"))
+            let toolKeys = ["Select by pattern", "Find duplicate files", "Checksums", "Convert image",
+                            "Keep the oldest", "%1$@ groups · %2$@ wasted", "Compare with", "No match"]
+            check("\(lang.code): file tools translated", toolKeys.allSatisfy { L10n.translation($0) != nil })
         }
         L10n.select("ru")
         check("ru plural: 1, 2 and 5 pick different forms",
@@ -1001,7 +1004,48 @@ enum SelfTest {
         check("English keeps the source text", tr("Cancel") == "Cancel" && trp(2, "%@ item", "%@ items") == "2 items")
     }
 
+    /// Select by pattern, checksums, duplicate finder, image conversion.
+    private static func checkTools() {
+        let masks = Wildcard.masks("*.JPG; report")
+        check("pattern masks: wildcard is case-insensitive, bare word is a substring",
+              Wildcard.matches("a.jpg", masks) && Wildcard.matches("Q3 Report.pdf", masks)
+              && !Wildcard.matches("a.png", masks))
+        let fm = FileManager.default
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("fe-tools-\(UUID().uuidString)")
+        try? fm.createDirectory(at: dir.appendingPathComponent("sub"), withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        let abc = dir.appendingPathComponent("abc.txt")
+        try? Data("abc".utf8).write(to: abc)
+        let sums = Checksums.compute(abc).map { Dictionary(uniqueKeysWithValues: $0.map { ($0.name, $0.hex) }) }
+        check("checksums: MD5 and SHA-256 of \"abc\"",
+              sums?["MD5"] == "900150983cd24fb0d6963f7d28e17f72"
+              && sums?["SHA-256"] == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        let big = Data((0..<200_000).map { UInt8($0 % 251) })
+        var other = big; other[150_000] ^= 1  // same size and same first 64 KiB, different tail
+        try? big.write(to: dir.appendingPathComponent("one.bin"))
+        try? big.write(to: dir.appendingPathComponent("sub/two.bin"))
+        try? other.write(to: dir.appendingPathComponent("three.bin"))
+        try? Data("abc".utf8).write(to: dir.appendingPathComponent("sub/abc copy.txt"))
+        let groups = DuplicateFinder.scan(dir, token: CancelToken()) { _ in }
+        check("duplicates: identical files grouped, near-identical tail kept apart",
+              groups.count == 2 && groups[0].count == 2
+              && Set(groups[0].map(\.url.lastPathComponent)) == ["one.bin", "two.bin"])
+        let png = dir.appendingPathComponent("pic.png")
+        if let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 400, pixelsHigh: 200, bitsPerSample: 8,
+                                      samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                      colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) {
+            try? rep.representation(using: .png, properties: [:])?.write(to: png)
+        }
+        let jpg = ImageTools.convert(png, to: .jpeg, maxPixel: nil)
+        let small = ImageTools.convert(png, to: nil, maxPixel: 100)
+        let smallSize = small.flatMap { NSImage(contentsOf: $0) }.map { $0.representations.first.map { ($0.pixelsWide, $0.pixelsHigh) } } ?? nil
+        check("images: convert to JPEG and downscale keeping the format and ratio",
+              jpg?.lastPathComponent == "pic.jpg" && small?.lastPathComponent == "pic (100px).png"
+              && smallSize?.0 == 100 && smallSize?.1 == 50)
+    }
+
     private static func finish() {
+        checkTools()
         checkLocalisation()
         print("\n\(passed) passed, \(failed) failed")
         exit(failed == 0 ? 0 : 1)

@@ -119,6 +119,11 @@ struct ContentView: View {
                            iconRow: ContextMenus.iconRow(ex), point: CGPoint(x: 480, y: 330))
             case "dialog:props":
                 if let first = ex.tab.items.first { ex.sheet = .properties([first]) }
+            case "dialog:checksums":
+                if let first = ex.tab.items.first(where: { !$0.isDirectory }) {
+                    ex.sheet = .properties([first])
+                    PropertiesDialog.testTab = 2
+                }
             case "dialog:settings":
                 ex.sheet = .settings
             case "dual":
@@ -140,6 +145,10 @@ struct ContentView: View {
                 }
             case "compare":
                 ex.sheet = .compare
+            case "duplicates":
+                ex.sheet = .duplicates
+            case "pattern":
+                ex.sheet = .selectPattern
             case "commands":
                 SettingsDialog.initialTab = 4
                 ex.sheet = .settings
@@ -279,6 +288,10 @@ struct DialogHost: View {
             WorkspacesDialog(model: model) { ex.sheet = nil }
         case .conflicts(let prompt):
             ConflictDialog(prompt: prompt, onClose: { ex.sheet = nil })
+        case .selectPattern:
+            SelectPatternDialog(ex: ex) { ex.sheet = nil }
+        case .duplicates:
+            DuplicatesDialog(ex: ex, maxHeight: maxHeight) { ex.sheet = nil }
         }
     }
 }
