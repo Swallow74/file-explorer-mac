@@ -542,3 +542,4 @@
 "%@ items scanned" = "%@ öğe tarandı|%@ öğe tarandı";
 "%@ files" = "%@ dosya|%@ dosya";
 "Pick a folder or drive and analyse what takes up its space." = "Bir klasör veya sürücü seçin ve yer kaplayanları çözümleyin.";
+"A file with that name already exists in this folder." = "Bu klasörde aynı ada sahip bir dosya zaten var.";

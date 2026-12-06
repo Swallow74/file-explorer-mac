@@ -542,3 +542,4 @@
 "%@ items scanned" = "已扫描 %@ 个项目";
 "%@ files" = "%@ 个文件";
 "Pick a folder or drive and analyse what takes up its space." = "选择一个文件夹或驱动器，分析占用空间的内容。";
+"A file with that name already exists in this folder." = "此文件夹中已存在同名文件。";

@@ -542,3 +542,4 @@
 "%@ items scanned" = "%@ element scannet|%@ elementer scannet";
 "%@ files" = "%@ fil|%@ filer";
 "Pick a folder or drive and analyse what takes up its space." = "Vælg en mappe eller et drev, og analysér, hvad der optager plads.";
+"A file with that name already exists in this folder." = "Der findes allerede en fil med det navn i denne mappe.";

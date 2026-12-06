@@ -542,3 +542,4 @@
 "%@ items scanned" = "Переглянуто %@ елемент|Переглянуто %@ елементи|Переглянуто %@ елементів";
 "%@ files" = "%@ файл|%@ файли|%@ файлів";
 "Pick a folder or drive and analyse what takes up its space." = "Виберіть папку або диск і з’ясуйте, що займає місце.";
+"A file with that name already exists in this folder." = "Файл із такою назвою вже існує в цій папці.";

@@ -542,3 +542,4 @@
 "%@ items scanned" = "Prohledána %@ položka|Prohledány %@ položky|Prohledáno %@ položek";
 "%@ files" = "%@ soubor|%@ soubory|%@ souborů";
 "Pick a folder or drive and analyse what takes up its space." = "Vyberte složku nebo jednotku a zjistěte, co zabírá místo.";
+"A file with that name already exists in this folder." = "Soubor s tímto názvem již v této složce existuje.";

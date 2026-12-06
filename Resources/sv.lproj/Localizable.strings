@@ -542,3 +542,4 @@
 "%@ items scanned" = "%@ objekt genomsökt|%@ objekt genomsökta";
 "%@ files" = "%@ fil|%@ filer";
 "Pick a folder or drive and analyse what takes up its space." = "Välj en mapp eller enhet och analysera vad som tar plats.";
+"A file with that name already exists in this folder." = "Det finns redan en fil med det namnet i den här mappen.";

@@ -542,3 +542,4 @@
 "%@ items scanned" = "%@ elemento analizzato|%@ elementi analizzati";
 "%@ files" = "%@ file|%@ file";
 "Pick a folder or drive and analyse what takes up its space." = "Scegli una cartella o un'unità e analizza cosa occupa spazio.";
+"A file with that name already exists in this folder." = "Esiste già un file con questo nome in questa cartella.";

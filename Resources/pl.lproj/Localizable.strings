@@ -542,3 +542,4 @@
 "%@ items scanned" = "Przeskanowano %@ element|Przeskanowano %@ elementy|Przeskanowano %@ elementów";
 "%@ files" = "%@ plik|%@ pliki|%@ plików";
 "Pick a folder or drive and analyse what takes up its space." = "Wybierz folder lub dysk i sprawdź, co zajmuje miejsce.";
+"A file with that name already exists in this folder." = "W tym folderze istnieje już plik o tej nazwie.";

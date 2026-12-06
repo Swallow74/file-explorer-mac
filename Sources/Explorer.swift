@@ -261,6 +261,12 @@ enum Ops {
         guard isValidName(newName) else { throw CocoaError(.fileWriteInvalidFileName) }
         let dest = url.deletingLastPathComponent().appendingPathComponent(newName)
         if dest.path == url.path { return url }
+        // A different item already has that name (a case-only change of the
+        // same file is not a clash): say so, instead of a bogus "not valid".
+        if fm.fileExists(atPath: dest.path),
+           url.lastPathComponent.caseInsensitiveCompare(newName) != .orderedSame {
+            throw CocoaError(.fileWriteFileExists)
+        }
         try fm.moveItem(at: url, to: dest)
         return dest
     }
@@ -1180,11 +1186,18 @@ final class Explorer: ObservableObject {
     /// and deliver `then` back on main. Local volumes take the synchronous
     /// path so the listing settles in the same run-loop turn (and the
     /// self-test sees the effect immediately).
+    private static func message(for error: Error, invalid: String?) -> String {
+        if (error as? CocoaError)?.code == .fileWriteFileExists {
+            return tr("A file with that name already exists in this folder.")
+        }
+        return invalid ?? error.localizedDescription
+    }
+
     private func mutate(url: URL, _ op: @escaping () throws -> URL,
                         invalidMessage: String? = nil, then: @escaping (URL) -> Void) {
         guard Loader.isRemote(url) else {
             do { then(try op()) }
-            catch { sheet = .error(invalidMessage ?? error.localizedDescription) }
+            catch { sheet = .error(Self.message(for: error, invalid: invalidMessage)) }
             return
         }
         let tabID = tab.id
@@ -1197,7 +1210,7 @@ final class Explorer: ObservableObject {
                 switch result {
                 case .success(let dest): then(dest)
                 case .failure(let error):
-                    self.sheet = .error(invalidMessage ?? error.localizedDescription)
+                    self.sheet = .error(Self.message(for: error, invalid: invalidMessage))
                 }
             }
         }

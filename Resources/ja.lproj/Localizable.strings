@@ -542,3 +542,4 @@
 "%@ items scanned" = "%@ 個の項目をスキャン";
 "%@ files" = "%@ 個のファイル";
 "Pick a folder or drive and analyse what takes up its space." = "フォルダーまたはドライブを選んで、容量を占めているものを分析します。";
+"A file with that name already exists in this folder." = "このフォルダーには同じ名前のファイルが既に存在します。";
