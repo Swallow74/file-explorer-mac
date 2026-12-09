@@ -289,6 +289,10 @@ enum Archives {
         if (name as NSString).pathExtension.lowercased() == "tar" {
             name = (name as NSString).deletingPathExtension
         }
+        // "Game.part1.rar" belongs to a multi-volume set: name the folder "Game".
+        if let part = name.range(of: #"\.part\d+$"#, options: [.regularExpression, .caseInsensitive]) {
+            name.removeSubrange(part)
+        }
         return Ops.uniqueURL(for: name, in: archive.deletingLastPathComponent(), copySuffix: false)
     }
 

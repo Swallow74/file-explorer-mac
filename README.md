@@ -11,7 +11,7 @@ Same layout, same Fluent iconography, same keyboard shortcuts, driving the real 
 [![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-000000?style=flat-square&logo=apple)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-none-4CC2FF?style=flat-square)](#build)
-[![Tests](https://img.shields.io/badge/tests-220%20passing-6CCB5F?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-221%20passing-6CCB5F?style=flat-square)](#tests)
 [![Build](https://github.com/Swallow74/file-explorer-mac/actions/workflows/release.yml/badge.svg)](https://github.com/Swallow74/file-explorer-mac/actions/workflows/release.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-lightgrey?style=flat-square)](LICENSE)
 
@@ -68,7 +68,7 @@ Everything below is optional. Turn a feature off and the app is still the Explor
 
 **Background transfers.** Copies and moves run on a queue with a progress bar in the status bar, a rate and time estimate, and a cancel button. Nothing blocks the window, and a move within one volume is still instant.
 
-**Archive browsing.** Double-click a zip or a tarball and walk into it like a folder. Open a file inside and it is extracted to a scratch folder first. Extract the whole thing, or just the selection, from the command bar. Zip, 7z, the tar family (`.tar.gz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`), iso, cab, cpio and lha go through the system's own `bsdtar`. RAR (including multi-volume sets: open `name.part1.rar` and the rest is found beside it), a lone `.gz`/`.bz2`/`.xz`, ARJ, ACE and StuffIt go through the bundled `unar`/`lsar` helpers; 7z and zip also fall back to them when `bsdtar` cannot read a method. Password-protected archives are not supported.
+**Archive browsing.** Double-click a zip or a tarball and walk into it like a folder. Open a file inside and it is extracted to a scratch folder first. Extract the whole thing, or just the selection, from the command bar. Zip, 7z, the tar family (`.tar.gz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`), iso, cab, cpio and lha go through the system's own `bsdtar`. RAR (including multi-volume sets: open `name.part1.rar` and the rest is found beside it; the folder is named `name`, without `.part1`), a lone `.gz`/`.bz2`/`.xz`, ARJ, ACE and StuffIt go through the bundled `unar`/`lsar` helpers; 7z and zip also fall back to them when `bsdtar` cannot read a method. Password-protected archives are not supported.
 
 **Batch rename** (`Ctrl+Shift+R`). Find and replace, prefix, suffix, numbering, case, extension, with a live preview and clash detection before anything is touched. It lands on the undo stack as one step.
 
@@ -332,7 +332,7 @@ Two decisions worth calling out:
 WINEXP_SELFTEST=1 "build/File Explorer.app/Contents/MacOS/FileExplorer"
 ```
 
-Creates a scratch folder and drives the **real** key handler and file operations through copy, cut, paste, undo, rename (including the second-click rename), delete, restore, navigation, tabs, view modes, type-ahead, sorting, grouping and section folding, search, shortcut re-mapping, pinning and the Quick access order (including the payload of a sidebar drag), folder icons, right-click routing and the safety of archive extraction against crafted entry names. the language layer (every shipped language loads, keeps its placeholders and plural forms) checksums, pattern masks, the duplicate finder and image conversion, and the flat listing, the disk-usage tree and its treemap, and **220 checks** in all. The suite is deterministic: it never depends on the order background transfers land in.
+Creates a scratch folder and drives the **real** key handler and file operations through copy, cut, paste, undo, rename (including the second-click rename), delete, restore, navigation, tabs, view modes, type-ahead, sorting, grouping and section folding, search, shortcut re-mapping, pinning and the Quick access order (including the payload of a sidebar drag), folder icons, right-click routing and the safety of archive extraction against crafted entry names. the language layer (every shipped language loads, keeps its placeholders and plural forms) checksums, pattern masks, the duplicate finder and image conversion, and the flat listing, the disk-usage tree and its treemap, and **221 checks** in all. The suite is deterministic: it never depends on the order background transfers land in.
 
 The suite runs **locally**, before a commit reaches GitHub:
 

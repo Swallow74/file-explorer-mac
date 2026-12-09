@@ -789,6 +789,10 @@ enum SelfTest {
         check("a rar member can be staged for opening",
               Archives.stage(rar, entry: "rar-note.txt") != nil)
 
+        check("a multi-volume rar extracts into a folder without .partN",
+              Archives.extractionFolder(for: root.appendingPathComponent("Game.part1.rar")).lastPathComponent == "Game"
+              && Archives.extractionFolder(for: root.appendingPathComponent("Game.PART02.rar")).lastPathComponent == "Game")
+
         let plain = root.appendingPathComponent("lone.txt")
         try? Data("lone gzip\n".utf8).write(to: plain)
         let gzip = Process()
