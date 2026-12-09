@@ -757,6 +757,51 @@ enum SelfTest {
         } else {
             check("the hostile test archive decodes", false)
         }
+        checkUnarArchives(root: root)
+    }
+
+    /// RAR and lone .gz go through the bundled unar helper. The RAR is a
+    /// hand-made two-file archive (stored, RAR 2.9 format, 137 bytes).
+    private static func checkUnarArchives(root: URL) {
+        let fm = FileManager.default
+        let rarBase64 = """
+        UmFyIRoHAM+QcwAADQAAAAAAAAC9QnQAgCwACgAAAAoAAAADndKAsQAAiV0UMAwAIAAAAHJhci1ub3RlLnR4dGhlbGxvIHJhcgrpSHQA\
+        gC0ACwAAAAsAAAADk2MPFgAAiV0UMA0AIAAAAHN1Ylxpbm5lci50eHRpbm5lciBmaWxlCsQ9ewBABwA=
+        """
+        let rar = root.appendingPathComponent("sample.rar")
+        try? Data(base64Encoded: rarBase64)?.write(to: rar)
+        guard Archives.isArchive(rar) else {
+            check("the unar helper is bundled, so a .rar counts as an archive", false)
+            return
+        }
+        let names = Archives.children(of: rar, at: "").map(\.name).sorted()
+        check("a rar lists its top level", names == ["rar-note.txt", "sub"])
+        check("a rar lists a folder's content",
+              Archives.children(of: rar, at: "sub").map(\.name) == ["inner.txt"])
+        let all = root.appendingPathComponent("rar-all")
+        check("a rar extracts", Archives.extract(rar, entries: [], to: all) == nil
+              && (try? String(contentsOf: all.appendingPathComponent("sub/inner.txt"), encoding: .utf8)) == "inner file\n")
+        let part = root.appendingPathComponent("rar-part")
+        _ = Archives.extract(rar, entries: ["sub"], to: part)
+        check("selecting a folder in a rar extracts only that folder",
+              fm.fileExists(atPath: part.appendingPathComponent("sub/inner.txt").path)
+              && !fm.fileExists(atPath: part.appendingPathComponent("rar-note.txt").path))
+        check("a rar member can be staged for opening",
+              Archives.stage(rar, entry: "rar-note.txt") != nil)
+
+        let plain = root.appendingPathComponent("lone.txt")
+        try? Data("lone gzip\n".utf8).write(to: plain)
+        let gzip = Process()
+        gzip.executableURL = URL(fileURLWithPath: "/usr/bin/gzip")
+        gzip.arguments = ["-k", plain.path]
+        try? gzip.run(); gzip.waitUntilExit()
+        let gz = root.appendingPathComponent("lone.txt.gz")
+        check("a lone .gz counts as an archive", Archives.isArchive(gz))
+        check("a lone .gz lists the file inside",
+              Archives.children(of: gz, at: "").map(\.name) == ["lone.txt"])
+        let gzOut = root.appendingPathComponent("gz-out")
+        check("a lone .gz extracts", Archives.extract(gz, entries: [], to: gzOut) == nil
+              && (try? String(contentsOf: gzOut.appendingPathComponent("lone.txt"), encoding: .utf8)) == "lone gzip\n")
     }
 
     private static func checkGrouping(ex: Explorer, root: URL) {
@@ -771,9 +816,8 @@ enum SelfTest {
         let oldView = prefs.viewMode
         prefs.viewMode = .details
         ex.go(to: dir)
-        check("navigation expands the sidebar ancestors but not the folder itself",
-              ex.navExpanded.contains { $0.hasSuffix("/" + root.lastPathComponent) }
-              && !ex.navExpanded.contains { $0.hasSuffix("/grouped") })
+        check("navigating in the main pane does not expand the sidebar tree",
+              ex.navExpanded == ["thispc"])
         prefs.groupBy = "Name"
         let titles = ex.displayGroups.map(\.title)
         check("grouping by name buckets A, G and the folder",

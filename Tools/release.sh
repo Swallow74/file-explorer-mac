@@ -35,7 +35,12 @@ FE_VERSION="$VERSION" ./build.sh
 echo "==> Self-test"
 WINEXP_SELFTEST=1 "$APP/Contents/MacOS/FileExplorer"
 
-# No nested code (one binary, no frameworks), so --deep is not needed.
+# The helpers in Contents/Helpers are nested code: each gets the hardened
+# runtime and a timestamp before the app seals them (notarization rejects
+# unsigned nested executables). --deep is not needed.
+for helper in "$APP"/Contents/Helpers/*; do
+    codesign --force --options runtime --timestamp --sign "$IDENTITY" "$helper"
+done
 codesign --force --options runtime --timestamp \
     --sign "$IDENTITY" "$APP"
 codesign --verify --strict --verbose=2 "$APP"

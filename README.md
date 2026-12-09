@@ -11,7 +11,7 @@ Same layout, same Fluent iconography, same keyboard shortcuts, driving the real 
 [![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-000000?style=flat-square&logo=apple)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-none-4CC2FF?style=flat-square)](#build)
-[![Tests](https://img.shields.io/badge/tests-212%20passing-6CCB5F?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-220%20passing-6CCB5F?style=flat-square)](#tests)
 [![Build](https://github.com/Swallow74/file-explorer-mac/actions/workflows/release.yml/badge.svg)](https://github.com/Swallow74/file-explorer-mac/actions/workflows/release.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-lightgrey?style=flat-square)](LICENSE)
 
@@ -68,7 +68,7 @@ Everything below is optional. Turn a feature off and the app is still the Explor
 
 **Background transfers.** Copies and moves run on a queue with a progress bar in the status bar, a rate and time estimate, and a cancel button. Nothing blocks the window, and a move within one volume is still instant.
 
-**Archive browsing.** Double-click a zip or a tarball and walk into it like a folder. Open a file inside and it is extracted to a scratch folder first. Extract the whole thing, or just the selection, from the command bar. Zip and the tar family are supported, through the system's own `bsdtar`. RAR and 7z are not, because macOS ships no tool for them.
+**Archive browsing.** Double-click a zip or a tarball and walk into it like a folder. Open a file inside and it is extracted to a scratch folder first. Extract the whole thing, or just the selection, from the command bar. Zip, 7z, the tar family (`.tar.gz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`), iso, cab, cpio and lha go through the system's own `bsdtar`. RAR (including multi-volume sets: open `name.part1.rar` and the rest is found beside it), a lone `.gz`/`.bz2`/`.xz`, ARJ, ACE and StuffIt go through the bundled `unar`/`lsar` helpers; 7z and zip also fall back to them when `bsdtar` cannot read a method. Password-protected archives are not supported.
 
 **Batch rename** (`Ctrl+Shift+R`). Find and replace, prefix, suffix, numbering, case, extension, with a live preview and clash detection before anything is touched. It lands on the undo stack as one step.
 
@@ -280,7 +280,7 @@ Sources/
   Transfers.swift      Background copy and move queue with progress
   Updater.swift        Update check against GitHub Releases and self-update
   MacIntegration.swift Default file viewer, Finder tags, Spotlight, Recycle Bin restore
-  Archives.swift       Reading and extracting zip and tar archives
+  Archives.swift       Reading and extracting archives (bsdtar, plus the bundled unar for RAR and lone .gz)
   BatchRename.swift    The rename rule and its dialog
   CompareSync.swift    Folder comparison and one-way sync
   Tools.swift          Select by pattern, checksums, duplicate finder, image conversion
@@ -307,7 +307,10 @@ Sources/
   Demo.swift           The scripted tour behind the README animation
 Resources/
   <code>.lproj/        Localizable.strings per language
+Vendor/
+  unar/                unar + lsar 1.10.8 (LGPL-2.1+, built for macOS 14) bundled into Contents/Helpers, with their licence
 Tools/
+  build-unar.sh        Rebuilds Vendor/unar from the upstream sources
   MakeIcon.swift       Draws the app icon, one render per icon-set size
   release.sh           Signs, notarizes and staples a release build
   package.sh           Zips the release with its install instructions
@@ -329,7 +332,7 @@ Two decisions worth calling out:
 WINEXP_SELFTEST=1 "build/File Explorer.app/Contents/MacOS/FileExplorer"
 ```
 
-Creates a scratch folder and drives the **real** key handler and file operations through copy, cut, paste, undo, rename (including the second-click rename), delete, restore, navigation, tabs, view modes, type-ahead, sorting, grouping and section folding, search, shortcut re-mapping, pinning and the Quick access order (including the payload of a sidebar drag), folder icons, right-click routing and the safety of archive extraction against crafted entry names. the language layer (every shipped language loads, keeps its placeholders and plural forms) checksums, pattern masks, the duplicate finder and image conversion, and the flat listing, the disk-usage tree and its treemap, and **212 checks** in all. The suite is deterministic: it never depends on the order background transfers land in.
+Creates a scratch folder and drives the **real** key handler and file operations through copy, cut, paste, undo, rename (including the second-click rename), delete, restore, navigation, tabs, view modes, type-ahead, sorting, grouping and section folding, search, shortcut re-mapping, pinning and the Quick access order (including the payload of a sidebar drag), folder icons, right-click routing and the safety of archive extraction against crafted entry names. the language layer (every shipped language loads, keeps its placeholders and plural forms) checksums, pattern masks, the duplicate finder and image conversion, and the flat listing, the disk-usage tree and its treemap, and **220 checks** in all. The suite is deterministic: it never depends on the order background transfers land in.
 
 The suite runs **locally**, before a commit reaches GitHub:
 
@@ -396,6 +399,7 @@ Developed and maintained by [AlexTech](https://www.alextech.ai/), starting from 
 - **Keyboard never stuck in a text field**: a click on the listing (or anywhere outside the field) ends editing in the address bar, the search box or an inline rename, as Windows does. Before, the field kept the keyboard, so Space typed into the search instead of opening Quick Look and `Cmd+Backspace` erased text instead of deleting the file.
 - **Address bar right-click**: right-clicking the breadcrumb bar opens a *Copy path* menu that puts the current folder's path on the clipboard.
 - **Nav bar matches Windows 11**: a `⌄` history button between forward and up opens the tab's whole navigation history with the current page checked, and Refresh now sits after the address bar (before the search box) instead of beside the arrows.
+- **RAR and more archive formats**: RAR (multi-volume sets included), 7z, iso, cab, cpio, lha, ARJ, ACE, StuffIt and a lone `.gz`/`.bz2`/`.xz` open like folders and extract from the command bar, the context menu and a double-click. RAR and the lone compressors use `unar`/`lsar`, bundled in `Contents/Helpers` as separate programs (LGPL-2.1+; licence in `NOTICE` and `Resources/unar-LICENSE.txt`).
 - **Sidebar favourites**: drag a folder onto the navigation pane (not onto a row) to pin it, as in the Finder; right-click > *Unpin from Quick access* removes it; the sidebar updates at once.
 - **Applications in the favourites**: `/Applications` is pinned by default after the six Windows defaults, with its own app-grid glyph in the sidebar, in the Home tiles, in the tab and in the breadcrumb. It can be unpinned like any other folder.
 - **Quick access in your order**: drag an entry onto another to move it there, or use *Move up* / *Move down* from its context menu. The order is stored and shows in the sidebar and in the Home tiles; an entry that is unpinned and pinned again comes back where it was.
@@ -404,7 +408,7 @@ Developed and maintained by [AlexTech](https://www.alextech.ai/), starting from 
 - **Shelf and workspaces start without the network**: shelved items on a NAS are hydrated in the background (launch used to block on a sleeping share), and a zip tab saved in a workspace restores as the archive view it was — with the zip gone it lands on Home instead of a phantom folder.
 - **Group by** is real: Name, Type, Date modified (Today, Yesterday, Earlier this week, and so on) and Size (Tiny to Gigantic), with collapsible section headers in Details, as in Explorer. Arrow keys follow the on-screen order, including folded groups.
 - **Cloud drives in the sidebar**: iCloud Drive and every provider under `~/Library/CloudStorage` (OneDrive, each Google Drive account, Dropbox...) get their own entry under Gallery.
-- **Navigation pane follows you**: the folder tree expands on its own down the path you are viewing, and is cached so it does not flicker or rescan.
+- **Navigation pane expands only on request**: the folder tree opens a folder only when you click its chevron in the sidebar; browsing, expanding or opening folders in the main pane never grows it. The tree is cached so it does not flicker or rescan.
 - **User folders resolved through the system**: Desktop, Documents and the others still work when they have been moved or are symlinks.
 - Home and This PC watch `/Volumes`, so an unplugged drive disappears instead of lingering.
 - **No stale folders after idle**: returning to the app or waking the Mac lists the open folder again (a NAS that dropped its session silences the folder watcher), a slow listing can no longer overwrite a newer one, and a file rewritten in place shows its new size and date.

@@ -12,6 +12,14 @@ Licensed under the Apache License, Version 2.0. If you redistribute this
 software, or a derivative of it, you must keep this notice with it and credit
 Alex Degryse (https://github.com/gmazaratti).
 
+Bundled third-party software (Contents/Helpers, run as separate programs):
+unar and lsar 1.10.8, "The Unarchiver" command-line tools (XADMaster)
+Copyright MacPaw Inc. and Dag Agren, licensed under the GNU Lesser General
+Public License 2.1 or later; the licence text ships in the app as
+Resources/unar-LICENSE.txt and in Vendor/unar/LICENSE. Source:
+https://github.com/MacPaw/XADMaster (tag v1.10.8). They are rebuilt with
+Tools/build-unar.sh and can be replaced by any compatible build.
+
 This product is not affiliated with or endorsed by Microsoft. Windows,
 Windows 11, File Explorer, Segoe and Fluent are trademarks of Microsoft
 Corporation. All artwork in this project is original work by the author.

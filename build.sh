@@ -51,6 +51,13 @@ for dir in Resources/*.lproj; do
     LOCALIZATIONS="$LOCALIZATIONS<string>$(basename "$dir" .lproj)</string>"
 done
 
+echo "==> Bundling archive helpers"
+# unar/lsar (LGPL) read RAR, multi-volume sets and lone .gz/.bz2/.xz files.
+# Separate executables on purpose: see Vendor/unar and Tools/build-unar.sh.
+mkdir -p "$APP/Contents/Helpers"
+cp Vendor/unar/unar Vendor/unar/lsar "$APP/Contents/Helpers/"
+cp Vendor/unar/LICENSE "$APP/Contents/Resources/unar-LICENSE.txt"
+
 echo "==> Writing Info.plist"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -117,7 +124,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 echo "==> Signing"
-# No nested code (one binary, no frameworks), so --deep is not needed.
+# Nested helpers are signed one by one, then the app seals them; --deep is not needed.
+codesign --force --sign - "$APP"/Contents/Helpers/* 2>/dev/null || true
 codesign --force --sign - "$APP" 2>/dev/null || echo "   (ad-hoc signing skipped)"
 
 echo "==> Done: $APP"
