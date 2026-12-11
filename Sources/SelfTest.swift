@@ -258,21 +258,13 @@ enum SelfTest {
         check("a file drag is not taken for a Quick access one",
               !DropHandler.isQuickAccessDrag(
                   [NSItemProvider(object: URL(fileURLWithPath: "/tmp/file") as NSURL)]))
-        let multi = NSItemProvider.fileDrag(URL(fileURLWithPath: "/tmp/a"),
-                                            selection: [URL(fileURLWithPath: "/tmp/a"), URL(fileURLWithPath: "/tmp/b")])
-        check("a multi-selection drag carries every item",
-              multi.hasItemConformingToTypeIdentifier(UTType.fileSelection.identifier))
-        let sem = DispatchSemaphore(value: 0)
-        var loaded = ""
-        multi.loadDataRepresentation(forTypeIdentifier: UTType.fileSelection.identifier) { d, _ in
-            loaded = d.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-            sem.signal()
-        }
-        _ = sem.wait(timeout: .now() + 3)
-        check("the selection payload loads back with every path", loaded == "/tmp/a\n/tmp/b")
-        check("a single-item drag stays a plain file drag",
-              !NSItemProvider.fileDrag(URL(fileURLWithPath: "/tmp/a"), selection: [URL(fileURLWithPath: "/tmp/a")])
-                  .hasItemConformingToTypeIdentifier(UTType.fileSelection.identifier))
+        let ua = URL(fileURLWithPath: "/tmp/a"), ub = URL(fileURLWithPath: "/tmp/b")
+        _ = DragSelection.begin(ua, selection: [ua, ub])
+        check("a multi-selection drop expands to every dragged item",
+              DragSelection.expand([ua]) == [ua, ub])
+        check("the expansion is used once", DragSelection.expand([ua]) == [ua])
+        _ = DragSelection.begin(ua, selection: [ua, ub])
+        check("a drop of another file is left alone", DragSelection.expand([ub]) == [ub])
         // The completion of a drop arrives on the main queue, which the
         // self-test cannot drain from inside its own main-queue block, so the
         // payload is checked by decoding it the way the drop handler does.

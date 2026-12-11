@@ -412,7 +412,7 @@ struct ItemInteraction: ViewModifier {
                 if !ex.tab.selection.contains(item.id) {
                     ex.select(item, extend: false, toggle: false)
                 }
-                return .fileDrag(item.url, selection: ex.selectedItems.map(\.url))
+                return DragSelection.begin(item.url, selection: ex.selectedItems.map(\.url))
             }
             .onDrop(of: [.fileURL], isTargeted: acceptsDrop ? $dropTargeted : nil) { providers in
                 guard acceptsDrop else { return false }

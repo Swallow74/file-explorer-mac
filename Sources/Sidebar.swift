@@ -8,25 +8,25 @@ extension UTType {
     /// into a folder.
     static let quickAccess = UTType(exportedAs: "com.winexplorer.mac.quick-access",
                                     conformingTo: .data)
-    /// Every item of a multi-selection dragged out of a list, one path per
-    /// line. A drag carries a single provider, so without this only the item
-    /// under the cursor would reach the destination.
-    static let fileSelection = UTType(exportedAs: "com.winexplorer.mac.file-selection",
-                                      conformingTo: .data)
 }
 
-extension NSItemProvider {
-    /// A file drag that also carries `urls` when more than one is dragged.
-    static func fileDrag(_ main: URL, selection urls: [URL]) -> NSItemProvider {
-        let provider = NSItemProvider(object: main as NSURL)
-        guard urls.count > 1 else { return provider }
-        let data = Data(urls.map(\.path).joined(separator: "\n").utf8)
-        provider.registerDataRepresentation(forTypeIdentifier: UTType.fileSelection.identifier,
-                                            visibility: .ownProcess) { completion in
-            completion(data, nil)
-            return nil
-        }
-        return provider
+/// The items of a multi-selection being dragged out of a list. A drag carries
+/// a single provider (the item under the cursor); the rest of the selection
+/// travels here, in-process, and is matched back to the drop by that item.
+enum DragSelection {
+    private static var current: (main: URL, urls: [URL], at: Date)?
+
+    static func begin(_ main: URL, selection urls: [URL]) -> NSItemProvider {
+        current = urls.count > 1 ? (main, urls, Date()) : nil
+        return NSItemProvider(object: main as NSURL)
+    }
+
+    /// The whole selection when `dropped` is just the item that started it.
+    static func expand(_ dropped: [URL]) -> [URL] {
+        defer { current = nil }
+        // chisle: 2 min expiry covers a cancelled drag leaving a stale selection
+        guard let c = current, dropped.count == 1, dropped[0].standardizedFileURL.path == c.main.standardizedFileURL.path, Date().timeIntervalSince(c.at) < 120 else { return dropped }
+        return c.urls
     }
 }
 
@@ -442,16 +442,6 @@ enum DropHandler {
         // possibly at the same time, so appends go through a lock.
         let collect = NSLock()
         for p in providers {
-            if p.hasItemConformingToTypeIdentifier(UTType.fileSelection.identifier) {
-                group.enter()
-                p.loadDataRepresentation(forTypeIdentifier: UTType.fileSelection.identifier) { data, _ in
-                    let paths = data.flatMap { String(data: $0, encoding: .utf8) }?
-                        .split(separator: "\n").map(String.init) ?? []
-                    collect.withLock { urls += paths.map { URL(fileURLWithPath: $0) } }
-                    group.leave()
-                }
-                continue
-            }
             guard p.canLoadObject(ofClass: URL.self) else { continue }
             group.enter()
             _ = p.loadObject(ofClass: URL.self) { url, _ in
@@ -461,6 +451,7 @@ enum DropHandler {
         }
         group.notify(queue: .main) {
             guard !urls.isEmpty else { return }
+            urls = DragSelection.expand(urls)
             // Dropping a folder onto itself or into its own subtree would loop.
             let valid = urls.filter { !dest.path.hasPrefix($0.path + "/") && $0.path != dest.path }
             guard !valid.isEmpty else { NSSound.beep(); return }
