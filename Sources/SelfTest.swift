@@ -258,6 +258,13 @@ enum SelfTest {
         check("a file drag is not taken for a Quick access one",
               !DropHandler.isQuickAccessDrag(
                   [NSItemProvider(object: URL(fileURLWithPath: "/tmp/file") as NSURL)]))
+        let multi = NSItemProvider.fileDrag(URL(fileURLWithPath: "/tmp/a"),
+                                            selection: [URL(fileURLWithPath: "/tmp/a"), URL(fileURLWithPath: "/tmp/b")])
+        check("a multi-selection drag carries every item",
+              multi.hasItemConformingToTypeIdentifier(UTType.fileSelection.identifier))
+        check("a single-item drag stays a plain file drag",
+              !NSItemProvider.fileDrag(URL(fileURLWithPath: "/tmp/a"), selection: [URL(fileURLWithPath: "/tmp/a")])
+                  .hasItemConformingToTypeIdentifier(UTType.fileSelection.identifier))
         // The completion of a drop arrives on the main queue, which the
         // self-test cannot drain from inside its own main-queue block, so the
         // payload is checked by decoding it the way the drop handler does.

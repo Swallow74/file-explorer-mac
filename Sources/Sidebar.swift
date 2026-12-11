@@ -8,6 +8,26 @@ extension UTType {
     /// into a folder.
     static let quickAccess = UTType(exportedAs: "com.winexplorer.mac.quick-access",
                                     conformingTo: .data)
+    /// Every item of a multi-selection dragged out of a list, one path per
+    /// line. A drag carries a single provider, so without this only the item
+    /// under the cursor would reach the destination.
+    static let fileSelection = UTType(exportedAs: "com.winexplorer.mac.file-selection",
+                                      conformingTo: .data)
+}
+
+extension NSItemProvider {
+    /// A file drag that also carries `urls` when more than one is dragged.
+    static func fileDrag(_ main: URL, selection urls: [URL]) -> NSItemProvider {
+        let provider = NSItemProvider(object: main as NSURL)
+        guard urls.count > 1 else { return provider }
+        let data = Data(urls.map(\.path).joined(separator: "\n").utf8)
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.fileSelection.identifier,
+                                            visibility: .ownProcess) { completion in
+            completion(data, nil)
+            return nil
+        }
+        return provider
+    }
 }
 
 /// Lets a Quick access entry be dragged to a new position in the pane.
@@ -421,7 +441,18 @@ enum DropHandler {
         // The loadObject completions arrive on arbitrary background queues,
         // possibly at the same time, so appends go through a lock.
         let collect = NSLock()
-        for p in providers where p.canLoadObject(ofClass: URL.self) {
+        for p in providers {
+            if p.hasItemConformingToTypeIdentifier(UTType.fileSelection.identifier) {
+                group.enter()
+                p.loadDataRepresentation(forTypeIdentifier: UTType.fileSelection.identifier) { data, _ in
+                    let paths = data.flatMap { String(data: $0, encoding: .utf8) }?
+                        .split(separator: "\n").map(String.init) ?? []
+                    collect.withLock { urls += paths.map { URL(fileURLWithPath: $0) } }
+                    group.leave()
+                }
+                continue
+            }
+            guard p.canLoadObject(ofClass: URL.self) else { continue }
             group.enter()
             _ = p.loadObject(ofClass: URL.self) { url, _ in
                 if let url, url.isFileURL { collect.withLock { urls.append(url) } }
