@@ -262,6 +262,14 @@ enum SelfTest {
                                             selection: [URL(fileURLWithPath: "/tmp/a"), URL(fileURLWithPath: "/tmp/b")])
         check("a multi-selection drag carries every item",
               multi.hasItemConformingToTypeIdentifier(UTType.fileSelection.identifier))
+        let sem = DispatchSemaphore(value: 0)
+        var loaded = ""
+        multi.loadDataRepresentation(forTypeIdentifier: UTType.fileSelection.identifier) { d, _ in
+            loaded = d.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            sem.signal()
+        }
+        _ = sem.wait(timeout: .now() + 3)
+        check("the selection payload loads back with every path", loaded == "/tmp/a\n/tmp/b")
         check("a single-item drag stays a plain file drag",
               !NSItemProvider.fileDrag(URL(fileURLWithPath: "/tmp/a"), selection: [URL(fileURLWithPath: "/tmp/a")])
                   .hasItemConformingToTypeIdentifier(UTType.fileSelection.identifier))
