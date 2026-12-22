@@ -79,12 +79,20 @@ struct PropertiesDialog: View {
     /// Test hook: the tab the next dialog opens on.
     nonisolated(unsafe) static var testTab = 0
     @State private var computed: (bytes: Int64, files: Int, folders: Int)?
+    @State private var calculating = false
+    @State private var job = SizeJob()
 
     private var single: FileItem? { items.count == 1 ? items[0] : nil }
 
     private var totalBytes: Int64 {
         if let c = computed { return c.bytes }
         return items.reduce(0) { $0 + $1.size }
+    }
+
+    private var totalText: String {
+        if calculating && computed == nil { return tr("Calculating…") }
+        let size = "\(FileItem.friendlySize(totalBytes)) (\(FileItem.bytesText(totalBytes)))"
+        return calculating ? size + "\n" + tr("Calculating…") : size
     }
 
     var body: some View {
@@ -121,6 +129,7 @@ struct PropertiesDialog: View {
             WinDialogButton(title: tr("Cancel"), action: onClose)
         }
         .onAppear(perform: computeSize)
+        .onDisappear { job.cancel() }
     }
 
     private var tabNames: [String] {
@@ -149,7 +158,7 @@ struct PropertiesDialog: View {
                     DialogRow(tr("Type of file:"), single.typeName)
                     DialogRow(tr("Location:"), single.url.deletingLastPathComponent().path)
                 }
-                DialogRow(tr("Size:"), "\(FileItem.friendlySize(totalBytes)) (\(FileItem.bytesText(totalBytes)))")
+                DialogRow(tr("Size:"), totalText)
                 if let c = computed {
                     DialogRow(tr("Contains:"), tr("%1$@ Files, %2$@ Folders", c.files, c.folders))
                 }
@@ -175,7 +184,7 @@ struct PropertiesDialog: View {
                 DialogRow(tr("Full path:"), single.url.path)
                 DialogRow(tr("Date modified:"), single.modifiedText)
                 DialogRow(tr("Date created:"), single.createdText)
-                DialogRow(tr("Size:"), FileItem.bytesText(single.size))
+                DialogRow(tr("Size:"), totalText)
                 DialogRow(tr("Owner:"), NSUserName())
             } else {
                 ForEach(items.prefix(30)) { i in
@@ -195,19 +204,43 @@ struct PropertiesDialog: View {
         return a.isEmpty ? tr("None") : a.joined(separator: ", ")
     }
 
+    /// Totals in the background, shown while they grow; closing the dialog stops the walk.
     private func computeSize() {
-        let dirs = items.filter(\.isDirectory)
-        guard !dirs.isEmpty else { return }
-        DispatchQueue.global(qos: .utility).async {
-            var bytes: Int64 = 0, files = 0, folders = 0
-            for d in dirs {
-                let r = Ops.folderSize(d.url)
-                bytes += r.bytes; files += r.files; folders += r.folders
+        guard items.contains(where: { $0.isDirectory || $0.isSymlink }) else { return }
+        calculating = true
+        let job = job, items = items
+        DispatchQueue.global(qos: .userInitiated).async {
+            var total: (bytes: Int64, files: Int, folders: Int) = (0, 0, 0)
+            var foundFolder = false
+            for item in items {
+                // A link to a folder counts as that folder. Resolved here, off
+                // the main thread: the target may be on a sleeping share.
+                var isDir: ObjCBool = false
+                let folder = item.isDirectory || (item.isSymlink
+                    && FileManager.default.fileExists(atPath: item.url.path, isDirectory: &isDir) && isDir.boolValue)
+                guard folder else { total.bytes += item.size; continue }
+                foundFolder = true
+                let base = total
+                let r = Ops.folderSize(item.url) { p in
+                    let sum = (base.bytes + p.bytes, base.files + p.files, base.folders + p.folders)
+                    DispatchQueue.main.async { if calculating { computed = sum } }
+                    return !job.cancelled
+                }
+                if job.cancelled { return }
+                total = (base.bytes + r.bytes, base.files + r.files, base.folders + r.folders)
             }
-            bytes += items.filter { !$0.isDirectory }.reduce(0) { $0 + $1.size }
-            DispatchQueue.main.async { computed = (bytes, files, folders) }
+            let result = foundFolder ? total : nil
+            DispatchQueue.main.async { computed = result; calculating = false }
         }
     }
+}
+
+/// Cancellation flag shared between a dialog and its background size walk.
+private final class SizeJob: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stopped = false
+    var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
+    func cancel() { lock.lock(); stopped = true; lock.unlock() }
 }
 
 struct DialogRow: View {

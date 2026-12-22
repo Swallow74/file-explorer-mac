@@ -297,14 +297,23 @@ enum Ops {
         return p.terminationStatus == 0 ? dest : nil
     }
 
-    static func folderSize(_ url: URL) -> (bytes: Int64, files: Int, folders: Int) {
+    /// Recursive size. `progress` gets the running totals a few times a second;
+    /// returning false from it stops the walk.
+    static func folderSize(_ url: URL, progress: (((bytes: Int64, files: Int, folders: Int)) -> Bool)? = nil)
+        -> (bytes: Int64, files: Int, folders: Int) {
         var bytes: Int64 = 0, files = 0, folders = 0
-        let e = fm.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey, .isDirectoryKey],
+        var lastReport = Date()
+        // The enumerator refuses a root that is itself a symlink.
+        let e = fm.enumerator(at: url.resolvingSymlinksInPath(), includingPropertiesForKeys: [.fileSizeKey, .isDirectoryKey],
                               options: [], errorHandler: { _, _ in true })
         while let u = e?.nextObject() as? URL {
             let v = try? u.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
             if v?.isDirectory == true { folders += 1 }
             else { files += 1; bytes += Int64(v?.fileSize ?? 0) }
+            if let progress, Date().timeIntervalSince(lastReport) > 0.25 {
+                lastReport = Date()
+                if !progress((bytes, files, folders)) { break }
+            }
         }
         return (bytes, files, folders)
     }

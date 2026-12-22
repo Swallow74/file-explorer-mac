@@ -38,6 +38,12 @@ enum SelfTest {
         ex.go(to: root)
 
         check("lists folder contents", ex.tab.items.count == 3)
+        let link = fm.temporaryDirectory.appendingPathComponent("winexp-link-\(getpid())")
+        try? fm.createSymbolicLink(at: link, withDestinationURL: root)
+        let viaLink = Ops.folderSize(link)
+        check("folder size counts a linked folder's contents",
+              viaLink.bytes == 9 && viaLink.files == 2 && viaLink.folders == 1)
+        try? fm.removeItem(at: link)
         check("update version compare", Updater.isNewer("v1.2.0", than: "1.1") && !Updater.isNewer("1.0.0", than: "1.0") && !Updater.isNewer("v0.9", than: "1.0"))
         let rel = Updater.Release(["tag_name": "v9.0", "html_url": "https://example.com/r",
             "assets": [["name": "notes.txt", "browser_download_url": "https://example.com/n"],

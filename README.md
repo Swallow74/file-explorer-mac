@@ -76,6 +76,8 @@ Everything below is optional. Turn a feature off and the app is still the Explor
 
 **Find duplicate files.** *Tools > Find duplicate files* scans a folder tree (the current one by default) for byte-identical files: sizes first, then a hash of the first 64 KB, then a full SHA-256, so a 50 GB folder is not read twice. Groups are listed largest waste first; *Keep the oldest* or *Keep the newest* marks the rest, and *Move to Recycle Bin* sends them there with undo. It never trashes every copy of a group.
 
+**Folder properties.** *Properties* on a folder (or a link to one) shows its total size with the file and folder count, updated live while it is being calculated; closing the dialog stops the count.
+
 **Checksums.** *Properties > Checksums* shows MD5, SHA-1 and SHA-256 of a file, computed in one pass off the main thread, each with a copy button. Paste a published hash into *Compare with* and it tells you which one matches.
 
 **Image conversion.** Right-click one or more images > *Convert image*: JPEG, PNG, HEIC or TIFF, or a downscale to 3840, 1920, 1280 or 640 px on the longest side keeping the format. Copies land next to the originals with their metadata and orientation, and Undo removes them.
@@ -382,6 +384,7 @@ Developed and maintained by [AlexTech](https://www.alextech.ai/), starting from 
 **Power tools**
 - **Select by pattern** (`Ctrl+G`) with `*`/`?` masks, several separated by `;`.
 - **Duplicate finder**: size, partial hash, full SHA-256; auto-mark keeping the oldest or newest, trash with undo, never every copy.
+- **Folder totals in Properties**: running size and counts while calculating (it used to read 0 bytes until the end, and always in *Details*), links to folders included.
 - **Checksums** tab in Properties (MD5, SHA-1, SHA-256) with copy buttons and a paste-to-verify field.
 - **Convert image** in the context menu: JPEG/PNG/HEIC/TIFF or downscale, metadata kept, undoable.
 - **Folder sizes** in the Details Size column (recursive, background, local volumes only), used when sorting by size.
