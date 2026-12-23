@@ -18,9 +18,10 @@ means: commit → push → **create a GitHub release**.
    published commit (release notes / source diff are what the user sees).
 3. `./Tools/release.sh <version>` builds arm64, signs (Developer ID,
    keychain), notarizes (`dev-notary` profile, a few minutes), staples, and
-   zips to `build/FileExplorer-<version>-macOS-arm64.zip`.
+   zips to `build/FileExplorer-<version>-macOS-arm64.zip` (required: the updater
+   downloads it), then makes a notarized `.dmg` with the same name for manual installs.
    **It does NOT publish** — it only prints the command. Publishing is:
-   `gh release create -R Swallow74/file-explorer-mac v<version> --title "File Explorer for Mac <version>" "build/FileExplorer-<version>-macOS-arm64.zip"`
+   `gh release create -R Swallow74/file-explorer-mac v<version> --title "File Explorer for Mac <version>" "build/FileExplorer-<version>-macOS-arm64.zip" "build/FileExplorer-<version>-macOS-arm64.dmg"`
    (always pass `-R`: an `upstream` remote exists, and without `-R` `gh`
    resolves the wrong repo; the tag `v<version>` is created by that command;
    the title format above is what earlier releases use).

@@ -17,7 +17,8 @@ cd "$(dirname "$0")/.."
 VERSION="${1:?usage: release.sh <version>}"
 PROFILE="${NOTARY_PROFILE:-dev-notary}"
 APP="build/File Explorer.app"
-ZIP="build/FileExplorer-$VERSION-macOS-arm64.zip"
+ZIP="build/FileExplorer-$VERSION-macOS-arm64.zip"   # what the in-app updater downloads
+DMG="${ZIP%.zip}.dmg"                                 # for manual installs
 
 IDENTITY=$(security find-identity -v -p codesigning \
     | grep "Developer ID Application" | head -1 | sed 's/.*"\(.*\)"/\1/')
@@ -56,5 +57,8 @@ xcrun stapler staple "$APP"
 xcrun stapler validate "$APP"
 spctl --assess --type execute --verbose=2 "$APP"
 
-echo "==> Ready: $ZIP"
-echo "    gh release create v$VERSION --title \"File Explorer for Mac $VERSION\" \"$ZIP\""
+echo "==> DMG"
+./Tools/dmg.sh "$APP" "$DMG"
+
+echo "==> Ready: $ZIP $DMG"
+echo "    gh release create v$VERSION --title \"File Explorer for Mac $VERSION\" \"$ZIP\" \"$DMG\""

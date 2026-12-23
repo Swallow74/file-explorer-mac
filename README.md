@@ -48,7 +48,7 @@ So I built it. No Electron, no dependencies, no package manager. One `swiftc` in
 
 Grab the latest build from [Releases](https://github.com/Swallow74/file-explorer-mac/releases/latest). Apple Silicon (arm64) only, macOS 14 or newer. Intel Macs are no longer supported from 1.4.17; 1.4.16 is the last universal build.
 
-Since 1.3.1 the release is signed with a Developer ID and **notarized by Apple**: unzip, drag to Applications and double-click, nothing to unblock. Releases up to 1.3.0 were only ad-hoc signed; if macOS refuses one of those, use **System Settings > Privacy & Security > Open Anyway**, or clear the quarantine flag:
+Since 1.3.1 the release is signed with a Developer ID and **notarized by Apple**: open the `.dmg` (or unzip the `.zip`, which the in-app updater uses), drag to Applications and double-click, nothing to unblock. Releases up to 1.3.0 were only ad-hoc signed; if macOS refuses one of those, use **System Settings > Privacy & Security > Open Anyway**, or clear the quarantine flag:
 
 ```bash
 xattr -dr com.apple.quarantine "/Applications/File Explorer.app"
@@ -316,6 +316,7 @@ Tools/
   MakeIcon.swift       Draws the app icon, one render per icon-set size
   release.sh           Signs, notarizes and staples a release build
   package.sh           Zips the release with its install instructions
+  dmg.sh               Signed and notarized DMG for manual installs
   check.sh             Local gate: builds and runs the self-test suite
 .githooks/
   pre-push             Runs Tools/check.sh before a push to main
