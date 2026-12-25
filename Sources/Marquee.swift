@@ -76,6 +76,22 @@ final class MarqueeController: ObservableObject {
 
     func zone(for explorer: Explorer) -> Zone? { zones[ObjectIdentifier(explorer)] }
 
+    // MARK: Layout, for the arrow keys
+
+    /// How many items share a row (or, in List, a column) right now, read from
+    /// where they are actually drawn.
+    func perLine(for explorer: Explorer, vertical: Bool = false) -> Int {
+        guard let frames = zone(for: explorer)?.items.values else { return 1 }
+        let lines = Dictionary(grouping: frames) { Int((vertical ? $0.minX : $0.minY).rounded()) }
+        return max(1, lines.values.map(\.count).max() ?? 1)
+    }
+
+    /// Rows that fit in the pane, less one so a page keeps a line of context.
+    func rowsPerPage(for explorer: Explorer) -> Int {
+        guard let zone = zone(for: explorer), let row = zone.items.values.map(\.height).min(), row > 0 else { return 12 }
+        return max(1, Int(zone.frame.height / row) - 1)
+    }
+
     // MARK: Dragging
 
     /// Starts a band if the point is on empty space inside a pane.

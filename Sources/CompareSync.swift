@@ -258,24 +258,17 @@ struct CompareDialog: View {
         }
 
         guard !byFolder.isEmpty else { NSSound.beep(); return }
-        // Making the folders and trashing the replaced files touches the
-        // filesystem — network targets can stall for minutes, so keep the
-        // dialog responsive and queue the transfers once that part is done.
+        // Making the folders touches the filesystem — network targets can
+        // stall for minutes, so keep the dialog responsive meanwhile.
+        let ex = model.active
         DispatchQueue.global(qos: .userInitiated).async {
-            let fm = FileManager.default
-            for (destination, sources) in byFolder {
-                try? fm.createDirectory(at: destination, withIntermediateDirectories: true)
-                // Replace differing files rather than making " - Copy" duplicates.
-                for source in sources {
-                    let existing = destination.appendingPathComponent(source.lastPathComponent)
-                    if fm.fileExists(atPath: existing.path) {
-                        _ = Ops.trash([existing])
-                    }
-                }
+            for destination in byFolder.keys {
+                try? FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
             }
             DispatchQueue.main.async {
                 for (destination, sources) in byFolder {
-                    TransferQueue.shared.enqueue(kind: .copy, sources: sources, to: destination)
+                    TransferQueue.shared.enqueue(kind: .copy, sources: sources, to: destination,
+                                                 conflict: .replace) { ex.settle($0) }
                 }
                 self.onClose()
             }

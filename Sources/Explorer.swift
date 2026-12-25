@@ -90,6 +90,8 @@ struct TabState: Identifiable {
     var scrollTarget: String? = nil
     /// The folder shown flattened; flat view ends as soon as the tab leaves it.
     var flatRoot: URL? = nil
+    /// Set when the folder could not be read at all.
+    var issue: LoadIssue? = nil
 
     var location: Location { history[min(index, history.count - 1)] }
     var canGoBack: Bool { index > 0 }
@@ -142,6 +144,8 @@ enum UndoAction {
     case create(url: URL)
     case trash(items: [(original: URL, trashed: URL)])
     case copy(created: [URL])
+    /// Several steps that count as one, in the order they happened.
+    case batch([UndoAction])
 
     var label: String {
         switch self {
@@ -150,7 +154,68 @@ enum UndoAction {
         case .create: return tr("New")
         case .trash: return tr("Delete")
         case .copy: return tr("Copy")
+        case .batch(let steps): return steps.last?.label ?? ""
         }
+    }
+
+    /// The items an action touched, as they were and as they are.
+    var urls: [URL] {
+        switch self {
+        case .rename(let from, let to): return [from, to]
+        case .move(let items): return items.flatMap { [$0.from, $0.to] }
+        case .create(let url): return [url]
+        case .trash(let items): return items.flatMap { [$0.original, $0.trashed] }
+        case .copy(let created): return created
+        case .batch(let steps): return steps.flatMap(\.urls)
+        }
+    }
+
+    /// Carries out the opposite of this action. Returns the action that would
+    /// undo *that* — so undo and redo are the same operation, run from one
+    /// stack to the other — covering only what really went through.
+    func invert() -> (inverse: UndoAction?, failures: Int) {
+        func back(_ from: URL, _ to: URL) -> Bool {
+            // The folder may be gone too: a merged move removes it once empty.
+            try? Ops.fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+            return (try? Ops.fm.moveItem(at: from, to: to)) != nil
+        }
+        switch self {
+        case .rename(let from, let to):
+            let done = (try? Ops.rename(to, to: from.lastPathComponent)) != nil
+            return done ? (.rename(from: to, to: from), 0) : (nil, 1)
+        case .move(let items):
+            let done = items.reversed().filter { back($0.to, $0.from) }
+            return (done.isEmpty ? nil : .move(items: done.map { ($0.to, $0.from) }), items.count - done.count)
+        case .create(let url):
+            // Trashed with everything put inside it since, so redo brings the
+            // same contents back rather than an empty item.
+            let trashed = Ops.trash([url])
+            return (trashed.isEmpty ? nil : .trash(items: trashed), 1 - trashed.count)
+        case .copy(let created):
+            let trashed = Ops.trash(created)
+            return (trashed.isEmpty ? nil : .trash(items: trashed), created.count - trashed.count)
+        case .trash(let items):
+            let done = items.reversed().filter { back($0.trashed, $0.original) }
+            return (done.isEmpty ? nil : .copy(created: done.map(\.original)), items.count - done.count)
+        case .batch(let steps):
+            var inverses: [UndoAction] = [], failures = 0
+            for step in steps.reversed() {
+                let r = step.invert()
+                if let i = r.inverse { inverses.append(i) }
+                failures += r.failures
+            }
+            return (inverses.isEmpty ? nil : .batch(inverses), failures)
+        }
+    }
+
+    /// One step for everything a transfer did, or nil if it did nothing.
+    init?(_ job: TransferJob) {
+        var steps: [UndoAction] = []
+        if !job.replaced.isEmpty { steps.append(.trash(items: job.replaced)) }
+        if !job.created.isEmpty { steps.append(.copy(created: job.created)) }
+        if !job.moved.isEmpty { steps.append(.move(items: job.moved)) }
+        guard let first = steps.first else { return nil }
+        self = steps.count == 1 ? first : .batch(steps)
     }
 }
 
@@ -163,7 +228,8 @@ struct ConflictPrompt {
     let total: Int
     let clashes: [URL]
     let destination: URL
-    let resolve: (TransferJob.Conflict) -> Void
+    /// The answer for all of them, plus any given item by item (by source path).
+    let resolve: (TransferJob.Conflict, [String: TransferJob.Conflict]) -> Void
 }
 
 enum Ops {
@@ -382,6 +448,7 @@ final class Explorer: ObservableObject {
         case connectServer
         case workspaces
         case conflicts(ConflictPrompt)
+        case transferFailed(TransferJob)
         case diskUsage(URL?)
         case selectPattern
         case duplicates
@@ -397,6 +464,7 @@ final class Explorer: ObservableObject {
             case .connectServer: return "connect"
             case .workspaces: return "workspaces"
             case .conflicts(let c): return "conflicts-\(c.id)"
+            case .transferFailed(let j): return "failed-\(j.id)"
             case .selectPattern: return "pattern"
             case .duplicates: return "duplicates"
             case .diskUsage(let u): return "du-\(u?.path ?? "")"
@@ -493,9 +561,10 @@ final class Explorer: ObservableObject {
             if !quiet { waitingTab = tabID }
             DispatchQueue.global(qos: .userInitiated).async {
                 let children = Loader.contents(of: url, showHidden: showHidden)
+                let issue = children.isEmpty ? LoadIssue.check(url) : nil
                 DispatchQueue.main.async {
                     if self.waitingTab == tabID, gen == self.loadGen { self.waitingTab = nil }
-                    self.apply(children, toTab: tabID, expecting: loc, gen: gen)
+                    self.apply(children, toTab: tabID, expecting: loc, gen: gen, issue: issue)
                 }
             }
             return
@@ -519,23 +588,26 @@ final class Explorer: ObservableObject {
         case .archive:
             break  // handled above
         }
-        apply(items, toTab: tab.id, expecting: loc, gen: gen)
+        let issue = items.isEmpty ? loc.url.flatMap(LoadIssue.check) : nil
+        apply(items, toTab: tab.id, expecting: loc, gen: gen, issue: issue)
     }
 
     /// Filters, sorts and installs a freshly listed set of items, unless the
     /// tab has moved on to another location in the meantime.
-    private func apply(_ raw: [FileItem], toTab id: UUID, expecting loc: Location, gen: Int) {
+    private func apply(_ raw: [FileItem], toTab id: UUID, expecting loc: Location, gen: Int,
+                       issue: LoadIssue? = nil) {
         guard gen == loadGen,
               let i = tabs.firstIndex(where: { $0.id == id }), tabs[i].location == loc else { return }
         var items = raw
         if let f = filterKind { items = items.filter { matchesFilter($0, f) } }
         items = Loader.sort(items, by: prefs.sortKey, ascending: prefs.sortAscending)
         tabs[i].items = items
+        tabs[i].issue = issue
         // Prune via a Set: a select-all in a 20k-folder scanning its
         // selection against every row was quadratic work on the main thread.
         let ids = Set(items.map(\.id))
         tabs[i].selection = tabs[i].selection.filter { ids.contains($0) }
-        if tabs[i].id == tab.id { watchCurrentFolder() }
+        if tabs[i].id == tab.id { watchCurrentFolder(); settleReveal() }
     }
 
     private func matchesFilter(_ item: FileItem, _ filter: String) -> Bool {
@@ -641,7 +713,9 @@ final class Explorer: ObservableObject {
         t.search = ""
         t.searching = false
         t.editing = nil
+        t.scrollTarget = nil
         tab = t
+        pendingReveal = nil
         reload()
     }
 
@@ -671,40 +745,80 @@ final class Explorer: ObservableObject {
         guard tabs.indices.contains(i), case .folder(let dir) = tabs[i].location else {
             NSSound.beep(); return
         }
-        resolveConflicts(kind: move ? .move : .copy, sources: urls, in: dir) { [weak self] policy in
-            self?.runTabDrop(i, dir: dir, urls: urls, move: move, conflict: policy,
-                             clearCutOnLand: clearCutOnLand)
+        let destTab = tabs[i].id, destLoc = tabs[i].location
+        let kind: TransferJob.Kind = move ? .move : .copy
+        resolveConflicts(kind: kind, sources: urls, in: dir) { [weak self] policy, decisions in
+            TransferQueue.shared.enqueue(kind: kind, sources: urls, to: dir, conflict: policy,
+                                         decisions: decisions) { job in
+                guard let self else { return }
+                if self.settle(job), clearCutOnLand { Clipboard.clearCut() }
+                guard let j = self.tabs.firstIndex(where: { $0.id == destTab }),
+                      self.tabs[j].location == destLoc else { return }
+                self.refreshTab(id: destTab)
+            }
         }
     }
 
-    private func runTabDrop(_ i: Int, dir: URL, urls: [URL], move: Bool,
-                            conflict: TransferJob.Conflict, clearCutOnLand: Bool) {
-        guard tabs.indices.contains(i) else { return }
-        let destTab = tabs[i].id
-        let destLoc = tabs[i].location
-        TransferQueue.shared.enqueue(kind: move ? .move : .copy, sources: urls, to: dir, conflict: conflict) { [weak self] job in
-            guard let self else { return }
-            switch job.state {
-            case .failed(let message):
-                if !job.created.isEmpty { self.push(.copy(created: job.created)) }
-                self.sheet = .error(message)
-            case .finished:
-                if !job.moved.isEmpty { self.push(.move(items: job.moved)) }
-                if !job.created.isEmpty { self.push(.copy(created: job.created)) }
-                if clearCutOnLand { Clipboard.clearCut() }
-            default: break
+    /// Books a landed job on the undo stack, failed and cancelled ones included
+    /// for the part that went through, and reports what did not.
+    @discardableResult
+    func settle(_ job: TransferJob) -> Bool {
+        if let step = UndoAction(job) { push(step) }
+        if !job.failures.isEmpty { sheet = .transferFailed(job) }
+        else if case .failed(let message) = job.state { sheet = .error(message) }
+        return job.state == .finished
+    }
+
+    /// Runs again what a job could not do. Items already copied inside a
+    /// half-done folder are left alone.
+    func retry(_ job: TransferJob) {
+        let groups = Dictionary(grouping: job.failures.filter { $0.destination != nil }) { $0.destination! }
+        for (destination, failures) in groups {
+            // Only whole sources of a move are moved: a file that failed inside
+            // a folder is completed at the destination, its original kept.
+            let top = Set(job.sources.map(\.path))
+            for (whole, items) in Dictionary(grouping: failures, by: { top.contains($0.source.path) }) {
+                runTransfer(kind: whole ? job.kind : .copy, sources: items.map(\.source), to: destination,
+                            conflict: job.conflict, decisions: job.decisions, onSettled: nil)
             }
-            guard let j = self.tabs.firstIndex(where: { $0.id == destTab }),
-                  self.tabs[j].location == destLoc, case .folder = destLoc else { return }
-            if j == self.active { self.reload() }
-            else { self.refreshTab(id: destTab) }
         }
     }
 
     func back() {
         guard tab.canGoBack else { NSSound.beep(); return }
+        let left = tab.location
         tab.index -= 1; tab.selection = []; tab.searching = false; tab.search = ""
         reload()
+        selectOrigin(left)
+    }
+
+    /// Coming out of a folder leaves it selected, so the keyboard carries on
+    /// from there.
+    private func selectOrigin(_ left: Location) {
+        guard case .folder(let child) = left, case .folder(let here) = tab.location,
+              child.deletingLastPathComponent().path == here.path else { return }
+        reveal(child.path)
+    }
+
+    /// Selects an item and scrolls to it, now or as soon as a listing still
+    /// running in the background delivers it.
+    func reveal(_ path: String) {
+        pendingReveal = (tab.id, path)
+        settleReveal()
+    }
+
+    private var pendingReveal: (tab: UUID, path: String)?
+
+    private func settleReveal() {
+        guard let p = pendingReveal, p.tab == tab.id else { return }
+        // By name as well: a listing can spell the folder differently (/var, /private/var).
+        let name = (p.path as NSString).lastPathComponent
+        guard let id = (tab.items.first { $0.id == p.path } ?? tab.items.first { $0.url.lastPathComponent == name })?.id
+        else { return }
+        pendingReveal = nil
+        tab.selection = [id]; tab.anchor = id; tab.lead = id
+        // Next turn: the list for the new folder has to exist to scroll.
+        DispatchQueue.main.async { self.tab.scrollTarget = id }
     }
 
     func forward() {
@@ -737,7 +851,7 @@ final class Explorer: ObservableObject {
             }
         case .folder(let url):
             if url.path == "/" { go(to: .thisPC) }
-            else { go(to: url.deletingLastPathComponent()) }
+            else { go(to: url.deletingLastPathComponent()); reveal(url.path) }
         case .networkHost: go(to: .network)
         case .gallery, .network, .recycleBin: go(to: .home)
         case .thisPC: go(to: .home)
@@ -1013,40 +1127,35 @@ final class Explorer: ObservableObject {
     /// the undo stack once it lands.
     func transfer(kind: TransferJob.Kind, sources: [URL], to destination: URL,
                   onSettled: ((Bool) -> Void)? = nil) {
-        resolveConflicts(kind: kind, sources: sources, in: destination) { [weak self] policy in
+        resolveConflicts(kind: kind, sources: sources, in: destination) { [weak self] policy, decisions in
             self?.runTransfer(kind: kind, sources: sources, to: destination,
-                              conflict: policy, onSettled: onSettled)
+                              conflict: policy, decisions: decisions, onSettled: onSettled)
         }
     }
 
     /// Windows asks "Replace or Skip Files" when the destination already holds
     /// items with the same names. No clash, no question.
     func resolveConflicts(kind: TransferJob.Kind, sources: [URL], in destination: URL,
-                          then run: @escaping (TransferJob.Conflict) -> Void) {
-        let clashes = Transfers.conflicts(sources, in: destination)
-        guard !clashes.isEmpty else { run(.rename); return }
-        sheet = .conflicts(ConflictPrompt(kind: kind, total: sources.count, clashes: clashes,
-                                          destination: destination, resolve: run))
+                          then run: @escaping (TransferJob.Conflict, [String: TransferJob.Conflict]) -> Void) {
+        let ask: ([URL]) -> Void = { [weak self] clashes in
+            guard !clashes.isEmpty else { run(.rename, [:]); return }
+            self?.sheet = .conflicts(ConflictPrompt(kind: kind, total: sources.count, clashes: clashes,
+                                                    destination: destination, resolve: run))
+        }
+        guard Loader.isRemote(destination) else { ask(Transfers.conflicts(sources, in: destination)); return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let clashes = Transfers.conflicts(sources, in: destination)
+            DispatchQueue.main.async { ask(clashes) }
+        }
     }
 
     private func runTransfer(kind: TransferJob.Kind, sources: [URL], to destination: URL,
-                             conflict: TransferJob.Conflict, onSettled: ((Bool) -> Void)?) {
-        TransferQueue.shared.enqueue(kind: kind, sources: sources, to: destination, conflict: conflict) { [weak self] job in
+                             conflict: TransferJob.Conflict, decisions: [String: TransferJob.Conflict],
+                             onSettled: ((Bool) -> Void)?) {
+        TransferQueue.shared.enqueue(kind: kind, sources: sources, to: destination, conflict: conflict,
+                                     decisions: decisions) { [weak self] job in
             guard let self else { return }
-            var succeeded = false
-            switch job.state {
-            case .failed(let message):
-                // A failed cross-volume move can still have left the copy
-                // behind; make that copy undoable rather than untracked.
-                if !job.created.isEmpty { self.push(.copy(created: job.created)) }
-                self.sheet = .error(message)
-            case .finished:
-                succeeded = true
-                if !job.moved.isEmpty { self.push(.move(items: job.moved)) }
-                if !job.created.isEmpty { self.push(.copy(created: job.created)) }
-            default:
-                break
-            }
+            let succeeded = self.settle(job)
             self.reload()
             let landed = Set((job.created + job.moved.map(\.to)).map { $0.lastPathComponent })
             if !landed.isEmpty {
@@ -1089,11 +1198,13 @@ final class Explorer: ObservableObject {
         // the client times out: run the destructive part off the main thread
         // when anything remote is involved. Local deletes stay synchronous so
         // the undo stack and the listing settle within the same run-loop turn.
-        if urls.contains(where: { Loader.isRemote($0) }) {
+        // So does erasing a folder for good, which visits every file in it.
+        let remote = urls.contains(where: { Loader.isRemote($0) })
+        if remote || (permanent && items.contains(where: \.isDirectory)) {
             // Cover the wait with the same "waiting for server" card the
             // listings use: the delete itself, not just the relist, can stall.
             let tabID = tab.id
-            waitingTab = tabID
+            if remote { waitingTab = tabID } else { flash(tr("Deleting")) }
             DispatchQueue.global(qos: .userInitiated).async {
                 let outcome: DeleteOutcome
                 if permanent {
@@ -1290,99 +1401,47 @@ final class Explorer: ObservableObject {
 
     func undo() {
         guard let a = undoStack.popLast() else { NSSound.beep(); return }
-        var failures = 0
-        var redoAction: UndoAction?
-
-        switch a {
-        case .rename(let from, let to):
-            if (try? Ops.rename(to, to: from.lastPathComponent)) != nil { redoAction = a }
-            else { failures += 1 }
-        case .move(let items):
-            var reverted: [(from: URL, to: URL)] = []
-            for m in items.reversed()
-                where (try? Ops.fm.moveItem(at: m.to, to: m.from)) != nil {
-                reverted.append(m)
+        invert(a) { inverse, failures in
+            if let inverse { self.redoStack.append(inverse) }
+            if failures > 0 {
+                self.sheet = .error(trp(failures, "%@ item could not be reverted — the original path is occupied or gone.", "%@ items could not be reverted — the original path is occupied or gone."))
             }
-            failures = items.count - reverted.count
-            if reverted.count == items.count { redoAction = a }
-            else if !reverted.isEmpty { redoAction = .move(items: reverted) }
-        case .create(let url):
-            // Trash the item with everything the user put inside it, so redo
-            // restores the same contents rather than recreating it empty.
-            let trashed = Ops.trash([url])
-            if let pair = trashed.first { redoAction = .trash(items: [pair]) }
-            else { failures += 1 }
-        case .trash(let items):
-            var restored: [(original: URL, trashed: URL)] = []
-            for i in items.reversed()
-                where (try? Ops.fm.moveItem(at: i.trashed, to: i.original)) != nil {
-                restored.append(i)
-            }
-            failures = items.count - restored.count
-            if restored.count == items.count { redoAction = a }
-            else if !restored.isEmpty { redoAction = .trash(items: restored) }
-        case .copy(let created):
-            let trashed = Ops.trash(created)
-            failures = created.count - trashed.count
-            if !trashed.isEmpty { redoAction = .trash(items: trashed) }
+            self.flash(tr("Undo %@", a.label))
         }
-
-        if let redoAction { redoStack.append(redoAction) }
-        if failures > 0 {
-            sheet = .error(trp(failures, "%@ item could not be reverted — the original path is occupied or gone.", "%@ items could not be reverted — the original path is occupied or gone."))
-        }
-        reloadTabsTouchedBy(a)
-        flash(tr("Undo %@", a.label))
     }
 
     func redo() {
         guard let a = redoStack.popLast() else { NSSound.beep(); return }
-        var failures = 0
-        var undoAction: UndoAction?
-
-        switch a {
-        case .rename(let from, let to):
-            if (try? Ops.rename(from, to: to.lastPathComponent)) != nil { undoAction = a }
-            else { failures += 1 }
-        case .move(let items):
-            var applied: [(from: URL, to: URL)] = []
-            for m in items where (try? Ops.fm.moveItem(at: m.from, to: m.to)) != nil {
-                applied.append(m)
+        invert(a) { inverse, failures in
+            if let inverse { self.undoStack.append(inverse) }
+            if failures > 0 {
+                self.sheet = .error(trp(failures, "%@ item was not reapplied — something occupies the target now.", "%@ items were not reapplied — something occupies the target now."))
             }
-            failures = items.count - applied.count
-            if applied.count == items.count { undoAction = a }
-            else if !applied.isEmpty { undoAction = .move(items: applied) }
-        case .create(let url):
-            let recreated = url.pathExtension.isEmpty
-                ? (try? Ops.fm.createDirectory(at: url, withIntermediateDirectories: true)) != nil
-                : Ops.fm.createFile(atPath: url.path, contents: nil)
-            if recreated { undoAction = a } else { failures += 1 }
-        case .trash(let items):
-            let again = Ops.trash(items.map(\.original))
-            failures = items.count - again.count
-            if !again.isEmpty { undoAction = .trash(items: again) }
-        case .copy: break
         }
+    }
 
-        if let undoAction { undoStack.append(undoAction) }
-        if failures > 0 {
-            sheet = .error(trp(failures, "%@ item was not reapplied — something occupies the target now.", "%@ items were not reapplied — something occupies the target now."))
+    /// Off the main thread when a share is involved: it may be asleep.
+    private func invert(_ a: UndoAction, then done: @escaping (UndoAction?, Int) -> Void) {
+        let finish: ((inverse: UndoAction?, failures: Int)) -> Void = { r in
+            done(r.inverse, r.failures)
+            self.reloadTabsTouchedBy(a)
         }
-        reloadTabsTouchedBy(a)
+        guard a.urls.contains(where: { Loader.isRemote($0.deletingLastPathComponent()) }) else { finish(a.invert()); return }
+        let tabID = tab.id
+        waitingTab = tabID
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = a.invert()
+            DispatchQueue.main.async {
+                if self.waitingTab == tabID { self.waitingTab = nil }
+                finish(r)
+            }
+        }
     }
 
     /// Undo and redo change folders the active tab may not even be showing;
     /// refresh every tab of this pane that has one of the touched folders open.
     private func reloadTabsTouchedBy(_ a: UndoAction) {
-        var dirs: Set<String> = []
-        func touch(_ u: URL) { dirs.insert(u.deletingLastPathComponent().standardizedFileURL.path) }
-        switch a {
-        case .rename(let from, let to): touch(from); touch(to)
-        case .move(let items): for m in items { touch(m.from); touch(m.to) }
-        case .create(let url): touch(url)
-        case .trash(let items): for i in items { touch(i.original); touch(i.trashed) }
-        case .copy(let created): for u in created { touch(u) }
-        }
+        let dirs = Set(a.urls.map { $0.deletingLastPathComponent().standardizedFileURL.path })
         let activeID = tab.id
         for i in tabs.indices {
             guard tabs[i].id != activeID, let u = tabs[i].location.url,

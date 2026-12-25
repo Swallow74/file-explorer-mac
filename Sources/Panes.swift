@@ -188,9 +188,16 @@ struct TransferRow: View {
     private var active: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text(job.state == .waiting ? tr("Waiting…") : tr("%@% complete", job.percent))
+                Text(job.paused ? tr("Paused") + " · \(job.percent)%"
+                     : job.state == .waiting ? tr("Waiting…") : tr("%@% complete", job.percent))
                     .font(Win.body(15, weight: .semibold)).foregroundStyle(Win.text)
                 Spacer()
+                WinButton(tooltip: job.paused ? tr("Resume") : tr("Pause"), padding: 6, height: 24) {
+                    TransferQueue.shared.togglePause(job.id)
+                } content: {
+                    Image(systemName: job.paused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 10)).foregroundStyle(Win.textSecondary)
+                }
                 WinButton(tooltip: tr("Cancel"), padding: 6, height: 24) {
                     TransferQueue.shared.cancel(job.id)
                 } content: {
@@ -198,7 +205,11 @@ struct TransferRow: View {
                 }
             }
             Text(route).font(Win.body(12)).foregroundStyle(Win.textSecondary).lineLimit(2)
-            ZStack(alignment: .topTrailing) {
+            if !job.failures.isEmpty {
+                Text(trp(job.failures.count, "%@ item could not be transferred.", "%@ items could not be transferred."))
+                    .font(Win.body(11)).foregroundStyle(Win.danger)
+            }
+            if job.operation == nil { ZStack(alignment: .topTrailing) {
                 SpeedGraph(samples: job.speeds, fraction: job.fraction)
                 Text(tr("Speed: %@/s", FileItem.friendlySize(Int64(job.currentSpeed))))
                     .font(Win.body(11)).foregroundStyle(Win.textSecondary)
@@ -206,12 +217,12 @@ struct TransferRow: View {
             }
             .frame(height: 64)
             .clipShape(WinRR(radius: 4))
-            .overlay(WinRR(radius: 4).stroke(Win.stroke, lineWidth: 1))
+            .overlay(WinRR(radius: 4).stroke(Win.stroke, lineWidth: 1)) }
             ProgressTrack(fraction: job.fraction).frame(height: 4)
             VStack(alignment: .leading, spacing: 2) {
                 detail(tr("Name"), job.currentName.isEmpty ? "—" : job.currentName)
-                detail(tr("Time remaining"), job.remainingText)
-                detail(tr("Items remaining"), "\(max(0, job.filesTotal - job.filesDone)) (\(FileItem.friendlySize(max(0, job.bytesTotal - job.bytesDone))))")
+                if job.operation == nil { detail(tr("Time remaining"), job.remainingText) }
+                detail(tr("Items remaining"), job.operation != nil ? "\(max(0, job.filesTotal - job.filesDone))" : "\(max(0, job.filesTotal - job.filesDone)) (\(FileItem.friendlySize(max(0, job.bytesTotal - job.bytesDone))))")
             }
         }
         .padding(.horizontal, 14)

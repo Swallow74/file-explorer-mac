@@ -361,6 +361,8 @@ enum SelfTest {
         checkWorkspaces(root: root, sub: sub)
         checkWorkspaceArchiveRoundTrip(root: root)
         checkRenameSafety(root: root)
+        checkEngine(root: root)
+        checkDialogKeys(ex: ex, root: root)
 
         // Search runs on a background queue, so assert once it has landed.
         ex.go(to: root)
@@ -1035,7 +1037,7 @@ enum SelfTest {
         _ = Keys.handle(e, ex: ex, editingText: false)
     }
 
-    private static func check(_ name: String, _ condition: Bool) {
+    static func check(_ name: String, _ condition: Bool) {
         if condition { passed += 1; print("  PASS  \(name)") }
         else { failed += 1; print("  FAIL  \(name)") }
     }

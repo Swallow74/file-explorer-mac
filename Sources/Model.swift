@@ -415,6 +415,21 @@ enum Places {
 
 // MARK: - Directory loading
 
+/// Why a folder shows nothing, when it is not because it is empty.
+enum LoadIssue: Equatable {
+    case denied, missing
+
+    /// Asked only for a listing that came back empty; same thread as the listing.
+    static func check(_ url: URL) -> LoadIssue? {
+        if let dir = opendir(url.path) { closedir(dir); return nil }
+        switch errno {
+        case EPERM, EACCES: return .denied
+        case ENOENT, ENOTDIR: return .missing
+        default: return nil
+        }
+    }
+}
+
 enum Loader {
     static let keys: [URLResourceKey] = [
         .isDirectoryKey, .isPackageKey, .isHiddenKey, .isSymbolicLinkKey,

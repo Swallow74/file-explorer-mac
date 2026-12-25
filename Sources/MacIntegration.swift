@@ -63,13 +63,9 @@ enum FileViewer {
             }
             first = false
             guard !folder else { continue }
-            // The listing lands asynchronously; select once it is there.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                guard let ex = ex ?? AppState.shared.active,
-                      ex.currentDirectory?.path == target.path else { return }
-                ex.tab.selection = [url.path]
-                ex.tab.lead = url.path
-            }
+            if let ex { ex.reveal(url.path); continue }
+            // A window just created registers its pane on the next turns.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { AppState.shared.active?.reveal(url.path) }
         }
         NSApp.activate(ignoringOtherApps: true)
         NSApp.keyWindow?.makeKeyAndOrderFront(nil)

@@ -184,6 +184,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func checkForUpdates() { Updater.check(manual: true) }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard TransferQueue.shared.hasActive else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = tr("Files are still being copied or moved.")
+        alert.informativeText = tr("Quitting now stops the transfers that have not finished.")
+        alert.addButton(withTitle: tr("Keep working"))
+        alert.addButton(withTitle: tr("Quit anyway"))
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -364,6 +374,15 @@ enum Keys {
         let ctrl = event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control)
         let alt = event.modifierFlags.contains(.option)
 
+        // A dialog owns the keyboard: Enter presses its main button, Escape
+        // closes it, and nothing reaches the files behind it.
+        if ex.sheet != nil {
+            if code == 53 { return DialogKey.press(.cancel, in: NSApp.keyWindow) }
+            if editingText || ctrl { return false }
+            if code == 36 || code == 76 { _ = DialogKey.press(.primary, in: NSApp.keyWindow) }
+            return code != 48   // Tab still moves between the fields
+        }
+
         // While a field is being edited, only Escape is ours.
         if editingText {
             if code == 53 {
@@ -394,22 +413,15 @@ enum Keys {
             else if !ex.tab.search.isEmpty { ex.updateSearch("") }
             else { ex.selectNone() }
             return true
-        case 125: ex.moveSelection(by: gridStep(down: true), extend: shift); return true
-        case 126: ex.moveSelection(by: gridStep(down: false), extend: shift); return true
-        case 124:
-            if Prefs.shared.viewMode.isIconGrid || Prefs.shared.viewMode == .list {
-                ex.moveSelection(by: 1, extend: shift)
-            } else { ex.openSelection() }
-            return true
-        case 123:
-            if Prefs.shared.viewMode.isIconGrid || Prefs.shared.viewMode == .list {
-                ex.moveSelection(by: -1, extend: shift)
-            } else { ex.up() }
-            return true
+        case 123, 124, 125, 126: arrow(code, ex: ex, extend: shift); return true
         case 115: ex.selectFirst(); return true
         case 119: ex.selectLast(); return true
-        case 116: ex.moveSelection(by: -12, extend: shift); return true
-        case 121: ex.moveSelection(by: 12, extend: shift); return true
+        case 116, 121:                                                  // Page Up / Page Down
+            let marquee = MarqueeController.shared
+            let page = Prefs.shared.viewMode == .list ? marquee.perLine(for: ex, vertical: true)
+                : marquee.rowsPerPage(for: ex) * marquee.perLine(for: ex)
+            ex.moveSelection(by: code == 116 ? -page : page, extend: shift)
+            return true
         case 49 where !ctrl && !shift && !alt:                          // Space: Quick Look
             QuickLook.shared.toggle(ex); return true
         case 49:                                                        // Ctrl+Space: toggle selection
@@ -528,18 +540,26 @@ enum Keys {
         KeyChord.digitCodes.first { $0.value == code }?.key
     }
 
-    /// Arrow keys move one item in list views and a whole row in icon views.
-    private static func gridStep(down: Bool) -> Int {
-        let mode = Prefs.shared.viewMode
+    /// Arrows follow the layout: along the row and across rows in the icon
+    /// views, along the column and across columns in List. In the row views
+    /// left and right walk the folder tree instead.
+    private static func arrow(_ code: UInt16, ex: Explorer, extend: Bool) {
+        let forward = code == 124 || code == 125, sideways = code == 123 || code == 124
+        let marquee = MarqueeController.shared
         let step: Int
-        switch mode {
-        case .extraLargeIcons: step = 6
-        case .largeIcons: step = 8
-        case .mediumIcons: step = 9
-        case .smallIcons: step = 5
-        default: step = 1
+        switch Prefs.shared.viewMode {
+        case .extraLargeIcons, .largeIcons, .mediumIcons, .smallIcons, .tiles:
+            step = sideways ? 1 : marquee.perLine(for: ex)
+        case .list:
+            step = sideways ? marquee.perLine(for: ex, vertical: true) : 1
+        default:
+            if sideways {
+                if code == 123 { ex.up() }
+                else if let f = ex.selectedItems.first, f.isDirectory, !f.isPackage { ex.open(f) }
+                return
+            }
+            step = 1
         }
-        return down ? step : -step
+        ex.moveSelection(by: forward ? step : -step, extend: extend)
     }
 }
-

@@ -296,6 +296,8 @@ struct DialogHost: View {
             WorkspacesDialog(model: model) { ex.sheet = nil }
         case .conflicts(let prompt):
             ConflictDialog(prompt: prompt, onClose: { ex.sheet = nil })
+        case .transferFailed(let job):
+            TransferFailedDialog(job: job, onRetry: { ex.retry(job) }) { ex.sheet = nil }
         case .selectPattern:
             SelectPatternDialog(ex: ex) { ex.sheet = nil }
         case .duplicates:

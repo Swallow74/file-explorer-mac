@@ -19,6 +19,7 @@ struct WinDialog<Content: View, Footer: View>: View {
                 Spacer()
                 CaptionButton(icon: .close, danger: true, action: onClose)
                     .frame(height: 34)
+                    .dialogKey(.cancel, action: onClose)
             }
             .padding(.leading, 16)
             .frame(height: 34)
@@ -66,6 +67,56 @@ struct WinDialogButton: View {
             .contentShape(Rectangle())
             .onHover { hovering = $0 && enabled }
             .onTapGesture { if enabled { action() } }
+            .accessibleButton(title, enabled: enabled, action: action)
+            .ifLet(primary ? true : nil) { v, _ in v.dialogKey(.primary, enabled: enabled, action: action) }
+    }
+}
+
+// MARK: - Dialog keyboard
+
+/// Enter and Escape in a dialog. SwiftUI's own shortcuts never fire here: the
+/// window-level key monitor sees every press first, so the buttons register
+/// with it instead, and `Keys` asks for the one in the key window.
+struct DialogKey: NSViewRepresentable {
+    enum Role { case primary, cancel }
+    let role: Role
+    let enabled: Bool
+    let action: () -> Void
+
+    final class Marker: NSView {
+        var role = Role.primary, enabled = true, action: () -> Void = {}
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { DialogKey.markers.remove(self) } else { DialogKey.markers.add(self) }
+        }
+    }
+    static let markers = NSHashTable<Marker>.weakObjects()
+
+    /// Runs the dialog button with that role; false when there is none to run.
+    static func press(_ role: Role, in window: NSWindow?) -> Bool {
+        guard let m = markers.allObjects.first(where: { $0.role == role && $0.window === window && $0.window != nil && $0.enabled })
+        else { return false }
+        m.action()
+        return true
+    }
+
+    func makeNSView(context: Context) -> Marker { let m = Marker(); updateNSView(m, context: context); return m }
+    func updateNSView(_ m: Marker, context: Context) { m.role = role; m.enabled = enabled; m.action = action }
+}
+
+extension View {
+    func dialogKey(_ role: DialogKey.Role, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+        background(DialogKey(role: role, enabled: enabled, action: action).allowsHitTesting(false))
+    }
+
+    /// The custom-drawn controls are plain shapes to VoiceOver; this makes them buttons.
+    func accessibleButton(_ label: String, enabled: Bool = true, selected: Bool = false,
+                          action: @escaping () -> Void) -> some View {
+        accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { if enabled { action() } }
     }
 }
 
@@ -341,14 +392,16 @@ struct ErrorDialog: View {
 
 // MARK: - Replace or Skip Files
 
-/// Windows' copy/move conflict prompt, with the same three outcomes.
+/// Windows' copy/move conflict prompt: one answer for all, or item by item.
 struct ConflictDialog: View {
     let prompt: ConflictPrompt
     let onClose: () -> Void
+    /// Per-item answers; nil while the prompt offers one answer for all.
+    @State private var picks: [String: TransferJob.Conflict]?
 
-    private func choose(_ policy: TransferJob.Conflict) {
+    private func choose(_ policy: TransferJob.Conflict, _ decisions: [String: TransferJob.Conflict] = [:]) {
         onClose()
-        prompt.resolve(policy)
+        prompt.resolve(policy, decisions)
     }
 
     private func info(_ url: URL) -> String {
@@ -357,6 +410,26 @@ struct ConflictDialog: View {
         if v?.isDirectory == true { return date }
         let size = v?.fileSize.map { FileItem.friendlySize(Int64($0)) } ?? ""
         return "\(size), \(date)"
+    }
+
+    private func clash(_ src: URL) -> some View {
+        let dst = prompt.destination.appendingPathComponent(src.lastPathComponent)
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(src.lastPathComponent).font(Win.body(12, weight: .semibold))
+                .foregroundStyle(Win.text).lineLimit(1).truncationMode(.middle)
+            Text(tr("From: %@", info(src))).font(Win.body(11)).foregroundStyle(Win.textSecondary)
+            Text(tr("Existing: %@", info(dst))).font(Win.body(11)).foregroundStyle(Win.textSecondary)
+            if picks != nil {
+                WinSegmented(options: [(label: tr("Replace"), value: TransferJob.Conflict.replace),
+                                       (label: tr("Skip"), value: .skip),
+                                       (label: tr("Keep both"), value: .rename)],
+                             selection: Binding(get: { picks?[src.path] ?? .replace },
+                                                set: { picks?[src.path] = $0 }))
+                    .padding(.top, 3)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 5)
     }
 
     var body: some View {
@@ -370,35 +443,84 @@ struct ConflictDialog: View {
                     .font(Win.body(16, weight: .semibold)).foregroundStyle(Win.accentText)
                 Text(trp(n, "The destination “%1$@” already has %2$@ file with the same name", "The destination “%1$@” already has %2$@ files with the same names", prompt.destination.lastPathComponent, n))
                     .font(Win.body(12)).foregroundStyle(Win.text)
-                VStack(spacing: 0) {
-                    ForEach(Array(prompt.clashes.prefix(4)), id: \.self) { src in
-                        let dst = prompt.destination.appendingPathComponent(src.lastPathComponent)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(src.lastPathComponent).font(Win.body(12, weight: .semibold))
-                                .foregroundStyle(Win.text).lineLimit(1).truncationMode(.middle)
-                            Text(tr("From: %@", info(src))).font(Win.body(11)).foregroundStyle(Win.textSecondary)
-                            Text(tr("Existing: %@", info(dst))).font(Win.body(11)).foregroundStyle(Win.textSecondary)
+                if picks == nil {
+                    VStack(spacing: 0) {
+                        ForEach(prompt.clashes.prefix(3), id: \.self) { clash($0) }
+                        if n > 3 {
+                            Text(tr("and %@ more", n - 3)).font(Win.body(11)).foregroundStyle(Win.textTertiary)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 5)
                     }
-                    if n > 4 {
-                        Text(tr("and %@ more", n - 4)).font(Win.body(11)).foregroundStyle(Win.textTertiary)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+                    if prompt.clashes.contains(where: { Transfers.isPlainFolder($0) }) {
+                        Text(tr("Folders with the same name are merged; the choice applies to the files inside."))
+                            .font(Win.body(11)).foregroundStyle(Win.textTertiary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                }
-                VStack(spacing: 2) {
-                    ConflictChoice(title: n == 1 ? tr("Replace the file in the destination") : tr("Replace the files in the destination"),
-                                   detail: tr("The existing items go to the Bin")) { choose(.replace) }
-                    ConflictChoice(title: n == 1 ? tr("Skip this file") : tr("Skip these files"),
-                                   detail: n == 1 ? tr("Nothing is changed for it") : tr("Nothing is changed for them")) { choose(.skip) }
-                    ConflictChoice(title: tr("Keep both files"),
-                                   detail: n == 1 ? tr("The new file gets a number added to the name") : tr("The new files get a number added to the name")) { choose(.rename) }
+                    VStack(spacing: 2) {
+                        ConflictChoice(title: n == 1 ? tr("Replace the file in the destination") : tr("Replace the files in the destination"),
+                                       detail: tr("The existing items go to the Bin")) { choose(.replace) }
+                        ConflictChoice(title: tr("Replace only if newer"),
+                                       detail: tr("Older files are skipped")) { choose(.newer) }
+                        ConflictChoice(title: n == 1 ? tr("Skip this file") : tr("Skip these files"),
+                                       detail: n == 1 ? tr("Nothing is changed for it") : tr("Nothing is changed for them")) { choose(.skip) }
+                        ConflictChoice(title: tr("Keep both files"),
+                                       detail: n == 1 ? tr("The new file gets a number added to the name") : tr("The new files get a number added to the name")) { choose(.rename) }
+                        if n > 1 {
+                            ConflictChoice(title: tr("Let me decide for each file"), detail: "") {
+                                picks = Dictionary(uniqueKeysWithValues: prompt.clashes.map { ($0.path, .replace) })
+                            }
+                        }
+                    }
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 0) { ForEach(prompt.clashes, id: \.self) { clash($0) } }
+                    }
+                    .frame(height: 300)
                 }
             }
             .padding(20)
         } footer: {
+            if let picks {
+                WinDialogButton(title: tr("Continue"), primary: true) { choose(.replace, picks) }
+            }
             WinDialogButton(title: tr("Cancel"), action: onClose)
+        }
+    }
+}
+
+/// What a transfer could not handle, with a second chance for it.
+struct TransferFailedDialog: View {
+    let job: TransferJob
+    let onRetry: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        let n = job.failures.count
+        WinDialog(title: tr("File transfers"), width: 480, onClose: onClose) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(trp(n, "%@ item could not be transferred.", "%@ items could not be transferred."))
+                    .font(Win.body(13, weight: .semibold)).foregroundStyle(Win.text)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(job.failures.prefix(200)) { f in
+                            Text(f.message)
+                                .font(Win.body(12)).foregroundStyle(Win.textSecondary)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .help(f.source.path)
+                        }
+                        if n > 200 { Text(tr("and %@ more", n - 200)).font(Win.body(11)).foregroundStyle(Win.textTertiary) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: min(220, CGFloat(n) * 40 + 10))
+            }
+            .padding(20)
+        } footer: {
+            if job.failures.contains(where: { $0.destination != nil }) {
+                WinDialogButton(title: tr("Try again"), primary: true) { onClose(); onRetry() }
+            }
+            WinDialogButton(title: tr("Close"), action: onClose)
         }
     }
 }
@@ -412,10 +534,10 @@ private struct ConflictChoice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(title).font(Win.body(13)).foregroundStyle(Win.text)
-            Text(detail).font(Win.body(11)).foregroundStyle(Win.textSecondary)
+            if !detail.isEmpty { Text(detail).font(Win.body(11)).foregroundStyle(Win.textSecondary) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .padding(.horizontal, 12).padding(.vertical, 6)
         .background(WinRR(radius: 4).fill(hovering ? Win.subtleHover : .clear))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }

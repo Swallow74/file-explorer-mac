@@ -269,13 +269,30 @@ struct EmptyFolderView: View {
     @ObservedObject var ex: Explorer
     @ObservedObject var menus: MenuController
     var body: some View {
-        VStack(spacing: 6) {
-            Text(ex.tab.searching ? tr("No items match your search.") : tr("This folder is empty."))
+        VStack(spacing: 10) {
+            Text(message)
                 .font(Win.body(12))
                 .foregroundStyle(Win.textSecondary)
+                .multilineTextAlignment(.center)
+            if ex.tab.issue == .denied, !ex.tab.searching {
+                WinDialogButton(title: tr("Open Privacy settings")) {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
+                }
+                WinDialogButton(title: tr("Try again")) { ex.reload() }
+            }
         }
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
+    }
+
+    private var message: String {
+        if ex.tab.searching { return tr("No items match your search.") }
+        switch ex.tab.issue {
+        case .denied: return tr("You don't have permission to open this folder.\nTo browse protected folders, turn on Full Disk Access for File Explorer.")
+        case .missing: return tr("This folder is no longer available. It may have been moved, deleted or disconnected.")
+        case nil: return tr("This folder is empty.")
+        }
     }
 }
 
