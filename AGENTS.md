@@ -37,7 +37,7 @@ means: commit → push → **create a GitHub release**.
   Apple Silicon only). `WINEXP_SELFTEST=1` runs the self-test
   suite (must stay green: it covers grouping, l10n, archives, tabs…).
 - **`./Tools/check.sh` is the gate**: build + self-test, non-zero exit on
-  failure (~36 s, 288 checks). A pre-push hook (`.githooks/pre-push`, enabled
+  failure (~36 s, 293 checks). A pre-push hook (`.githooks/pre-push`, enabled
   with `git config core.hooksPath .githooks`) runs it on every push to
   `main` and blocks the push if a check fails. `git push --no-verify` or
   `FE_SKIP_PREPUSH=1` skips it. **Run it before committing**, so nothing
@@ -62,7 +62,11 @@ means: commit → push → **create a GitHub release**.
   `Host.names()`, `getnameinfo` and anything touching remote volumes (SMB/NAS
   listing can hang for minutes on a sleeping host) belong on a background
   queue, with the "waiting for server" card (`Explorer.waitingTab` in
-  `Sources/FileList.swift`) covering the gap.
+  `Sources/FileList.swift`) covering the gap. With a mounted share whose
+  server is off, `statfs`, `fileExists`, `URL(fileURLWithPath:)` and
+  `appendingPathComponent` without `isDirectory`, and listing the *parent* of
+  the mount point all hang: on the main thread use `Mounts` / `Loader.isRemote`,
+  `Mounts.url`, `Mounts.ask` and `Loader.folderNow` instead.
 
 ## Repo conventions
 

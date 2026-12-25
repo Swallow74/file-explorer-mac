@@ -301,7 +301,7 @@ struct SettingsDialog: View {
                 Text(tr("Unpinned")).font(Win.body(12, weight: .semibold))
                     .foregroundStyle(Win.text).padding(.top, 12)
                 ForEach(hidden, id: \.self) { path in
-                    SettingsRow(title: Places.displayName(for: URL(fileURLWithPath: path)),
+                    SettingsRow(title: Places.displayName(for: Mounts.url(path)),
                                 subtitle: path, icon: .folderOutline) {
                         WinButton(tooltip: tr("Pin again"), padding: 6, height: 26) {
                             settings.hiddenPlaces.remove(path)
@@ -343,13 +343,13 @@ struct SettingsDialog: View {
                     HStack(spacing: 12) {
                         CustomFolderIcon(style: style, size: 28)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(Places.displayName(for: URL(fileURLWithPath: path)))
+                            Text(Places.displayName(for: Mounts.url(path)))
                                 .font(Win.body(12)).foregroundStyle(Win.text)
                             Text(path).font(Win.body(11)).foregroundStyle(Win.textTertiary).lineLimit(1)
                         }
                         Spacer(minLength: 12)
                         WinButton(tooltip: tr("Reset to the default folder icon"), padding: 6, height: 26) {
-                            settings.setStyle(nil, for: URL(fileURLWithPath: path))
+                            settings.setStyle(nil, for: Mounts.url(path))
                         } content: {
                             Glyph(icon: .undo, size: 14, color: Win.textSecondary, weight: 1.2)
                         }

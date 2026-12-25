@@ -11,7 +11,7 @@ Same layout, same Fluent iconography, same keyboard shortcuts, driving the real 
 [![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-000000?style=flat-square&logo=apple)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-none-4CC2FF?style=flat-square)](#build)
-[![Tests](https://img.shields.io/badge/tests-288%20passing-6CCB5F?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-293%20passing-6CCB5F?style=flat-square)](#tests)
 [![Build](https://github.com/Swallow74/file-explorer-mac/actions/workflows/release.yml/badge.svg)](https://github.com/Swallow74/file-explorer-mac/actions/workflows/release.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-lightgrey?style=flat-square)](LICENSE)
 
@@ -35,14 +35,30 @@ So I built it. No Electron, no dependencies, no package manager. One `swiftc` in
 | **Nine view modes** | Icon grids with live thumbnails (images decoded by content, so a JPEG renamed `.webp` still shows; WebP, AVIF, HEIC, EXR, RAW, PDF, video, audio cover art, documents, text, code and fonts), List that flows into columns, Details with sortable resizable columns (folders first, except when sorting by date, which orders folders and files together), Tiles, Content, and Miller **Columns** as in the Finder. Each folder remembers its own view, sorting and grouping. **Group by** Name, Type, Date modified or Size, with collapsible Windows-style section headers (List, Tiles and Content ignore grouping, as Windows does). |
 | **It actually does the work** | Copy, cut and move — same-volume copies are APFS clones, instant and free until modified — paste with `- Copy` naming in the same folder and the Windows "Replace or Skip Files" prompt (replace, replace if newer, skip, keep both, or decide file by file; folders merge) when the destination already has the names, eject for external drives, rename, ZIP, shortcuts, Recycle Bin and permanent delete, all with undo and redo. Drag and drop works inside the app, onto sidebar folders and Quick access tiles, and to and from Finder, with the drop target lighting up as you hover it. Rubber-band selection works from any empty space, additive with `Shift` or `Ctrl`. Clicking an already-selected name again turns it into an edit field, as in Explorer and Finder, while a double-click still opens. |
 | **A Finder replacement** | One switch in Settings makes it the system file manager: folders opened from the Dock, the Terminal or other apps, and every *Show in Finder*, land here. Finder tags, the Services menu, AirDrop, Spotlight search inside file contents, package contents and a Recycle Bin that can restore and empty. See [Finder replacement](#power-tools). |
+| **Network drives that never freeze it** | A NAS that is asleep or switched off costs you one tab showing a wait card, not the window: Home, the sidebar and every other folder keep working, and the listing appears by itself if the server wakes up. |
 | **Your language** | The interface is translated into 16 languages (see [Languages](#languages)) and follows the macOS language by default. English is the fallback. |
-| **Power tools** | Dual pane, a background transfer queue with progress, archive browsing, batch rename, folder compare and sync, a drop shelf, workspaces, network shares, SFTP, a command palette and user-defined commands. Tabs shrink to fit, drag into a new order, close with the middle button and get a right-click menu (duplicate, paste-to-tab, close, close others, close to the right), and dropping a file onto a tab sends it to that tab's folder without leaving the current one. |
+| **Power tools** | Dual pane, a background transfer queue with progress, archive browsing, batch rename, folder compare and sync, a drop shelf, workspaces, network shares, SFTP, a command palette, a search language with saved searches, a live preview pane, password-protected archives, permissions, disk usage, a duplicate finder and user-defined commands. Tabs shrink to fit, drag into a new order, close with the middle button and get a right-click menu (duplicate, paste-to-tab, close, close others, close to the right), and dropping a file onto a tab sends it to that tab's folder without leaving the current one. |
 
 <div align="center">
 <img src="docs/details.png" width="440" alt="Details view"> <img src="docs/icons-view.png" width="440" alt="Large icons view with thumbnails">
 <img src="docs/grouping.png" width="440" alt="Details view grouped by Date modified with collapsible headers"> <img src="docs/context-menu.png" width="440" alt="Windows 11 context menu">
-<img src="docs/light.png" width="440" alt="Light theme with a green accent">
+<img src="docs/palette.png" width="440" alt="Command palette"> <img src="docs/light.png" width="440" alt="Light theme with a green accent">
 </div>
+
+## What's new
+
+The most important additions of the latest releases; the full list is in [Changes in this fork](#changes-in-this-fork).
+
+- **A switched-off NAS no longer blocks the app.** With a share still mounted and its server gone, Home, the sidebar, This PC and the launch itself used to hang for minutes. Now only the tab on that share waits, says after 30 seconds that it is not available, and recovers on its own.
+- **Azure folders.** The standard folder now has the azure of the *Change icon* palette, so default and customised folders match; the yellow is still in the palette.
+- **SFTP.** Browse a server at `sftp://user@host/path` and copy both ways, with the keys and aliases you already use in Terminal.
+- **New copy engine.** Permissions, tags, dates and links survive, folders merge, transfers pause and resume, and what fails is listed item by item with *Try again*.
+- **Command palette** (`Ctrl+Shift+P`), for any command, place, recent server or folder.
+- **Search with filters**: `kind:`, `ext:`, `size:`, `date:`, `tag:`, `content:`, `regex:`, and searches saved in the sidebar.
+- **Miller columns, and a view for each folder**, remembered with its sorting and grouping.
+- **Live preview pane** (`Alt+P`), **permissions editor**, and **archives with a password** (zip AES-256, 7z, tar).
+- **Windows and tabs can come back** at the next launch (*Settings > Appearance*), and tabs can be dragged into a new order.
+- **Disk usage treemap, folder sizes, flat view, duplicate finder, checksums, image conversion.**
 
 ## Download
 
@@ -317,6 +333,7 @@ Sources/
   DiskUsage.swift      Folder sizes column, flat view, disk usage scanner and treemap
   NetworkView.swift    Bonjour and LAN host discovery, share browsing
   RemoteServers.swift  Network shares, mounted by macOS itself
+  Mounts.swift         Which paths are on a share, without contacting the server
   Workspaces.swift     Saved pane and tab layouts
   Shelf.swift          The staging area
   Marquee.swift        Rubber-band selection
@@ -478,7 +495,8 @@ Developed and maintained by [AlexTech](https://www.alextech.ai/), starting from 
 - **This PC keeps only local drives**; network volumes live under Network, as in Explorer.
 - **Background listing**: opening a remote folder never blocks the UI; the wait card covers it until the items arrive.
 - **Hide a computer**: right-click a Network tile and choose *Don't show on Network*; the link under the list (*Show hidden computers*) brings hidden ones back.
-- **No dead-share freezes left**: watching a remote folder, refreshing a background tab after a paste or an undo, and resolving a just-mounted share all run on workers — the main thread never waits on a NAS that does not answer.
+- **A NAS that is switched off no longer freezes anything**: with its share still mounted, Home, the sidebar, This PC, the folder that contains the mount point and the links that lead to it used to hang the window for minutes, at launch too. The main thread now relies on the kernel's mount table alone (`Mounts.swift`); the dead share shows the wait card in its own tab, says after 30 seconds that it is not available, with *Try again*, and still fills in if the server was only asleep. A share mounted inside a local folder is listed there without a date.
+- **Workers for the rest**: watching a remote folder, refreshing a background tab after a paste or an undo, and resolving a just-mounted share all run on workers — the main thread never waits on a NAS that does not answer.
 - **LAN scan hardened**: a /31 or /32 address on the active interface no longer crashes the Network page, the probe crew is capped instead of spawning one blocked thread per host, and no debug files are written.
 
 **Updates and distribution**
@@ -493,7 +511,7 @@ Developed and maintained by [AlexTech](https://www.alextech.ai/), starting from 
 - The interface is translated into 16 languages, with a language picker in Settings, automatic detection of the macOS language and an English fallback.
 
 **Tests**
-- The self-test suite grew from 49 to 288 checks, covering grouping, modifier capture at press time, hostile archive names, self-copy refusal and the tab and transfer paths.
+- The self-test suite grew from 49 to 293 checks, covering grouping, modifier capture at press time, hostile archive names, self-copy refusal and the tab and transfer paths.
 
 Ideas and behaviours borrowed from other open-source Mac explorers (MacXplorer, MaXplorer, MacExplorer, explorer-macos) were **reimplemented from scratch**; no code from GPL projects is included.
 

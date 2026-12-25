@@ -265,6 +265,36 @@ extension SelfTest {
         check("closing the others can be taken back", ex.tabs.map(\.id) == [ids[3], ids[0]])
     }
 
+    /// A pretend share over a real folder: the test needs no server, and the
+    /// blank date proves that nobody looked past the mount point.
+    static func checkMounts(root: URL) {
+        let fm = FileManager.default
+        let base = root.appendingPathComponent("mounts", isDirectory: true)
+        let nas = base.appendingPathComponent("NAS", isDirectory: true)
+        try? fm.createDirectory(at: nas.appendingPathComponent("deep"), withIntermediateDirectories: true)
+        try? fm.createDirectory(at: base.appendingPathComponent("local"), withIntermediateDirectories: true)
+        try? fm.createSymbolicLink(atPath: base.path + "/link", withDestinationPath: "NAS/deep")
+        fm.createFile(atPath: base.path + "/file.txt", contents: Data("x".utf8))
+        let real = realpath(base.path, nil).map { p in defer { free(p) }; return String(cString: p) } ?? base.path
+
+        let before = Loader.contents(of: base, showHidden: false)
+        Mounts.testVolumes = [.init(path: real + "/NAS", source: "//me@nas/Share", isLocal: false, isBrowsable: true)]
+        defer { Mounts.testVolumes = [] }
+        let items = Loader.contents(of: base, showHidden: false)
+        check("a folder with a share in it lists the same entries",
+              Set(items.map(\.id)) == Set(before.map(\.id)) && items.count == 4 && items.filter(\.isDirectory).count == 2)
+        check("the share is listed without being asked anything",
+              items.first { $0.name == "NAS" }?.modified == .distantPast && items.first { $0.name == "local" }?.modified != .distantPast)
+        check("a path on a share is told from a local one",
+              Mounts.isRemote(base.path + "/NAS/deep/x") && Mounts.isRemote(base.path + "/nas") && Mounts.isRemote(base.path + "/local/../NAS")
+              && !Mounts.isRemote(base.path + "/local") && !Mounts.isRemote(base.path + "/NASone"))
+        check("a link into a share counts as the share",
+              Mounts.resolve(base.path + "/link/x").path == real + "/NAS/deep/x" && Mounts.isRemote(base.path + "/link"))
+        check("shares are network volumes, not drives",
+              RemoteServers.networkVolumes().contains { $0.path == real + "/NAS" } && !Loader.volumes().contains { $0.url.path == real + "/NAS" }
+              && NetMount.of(URL(fileURLWithPath: real + "/NAS", isDirectory: true))?.share == "Share")
+    }
+
     static func checkSession(root: URL, then done: @escaping () -> Void) {
         let app = AppState.shared, before = app.open.count
         // A window knows its model only once SwiftUI has laid it out.

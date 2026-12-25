@@ -10,11 +10,7 @@ struct NetMount {
     let share: String
 
     static func of(_ url: URL) -> NetMount? {
-        var s = statfs()
-        guard statfs(url.path, &s) == 0 else { return nil }
-        let from = withUnsafeBytes(of: &s.f_mntfromname) { raw in
-            String(cString: raw.bindMemory(to: CChar.self).baseAddress!)
-        }
+        guard let from = Mounts.table().last(where: { $0.path == url.path })?.source else { return nil }
         guard from.hasPrefix("//") else { return nil }
         let rest = from.dropFirst(2)
         guard let slash = rest.firstIndex(of: "/") else { return nil }
@@ -112,9 +108,7 @@ final class NetworkHosts: ObservableObject {
     func refreshMounts() {
         var result: [MountInfo] = []
         track({
-            let urls = FileManager.default.mountedVolumeURLs(
-                includingResourceValuesForKeys: [.volumeIsLocalKey], options: [.skipHiddenVolumes]) ?? []
-            result = urls.filter { (try? $0.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == false }
+            result = RemoteServers.networkVolumes()
                 .map { MountInfo(url: $0, name: $0.lastPathComponent, mount: NetMount.of($0)) }
         }, done: { self.mounts = result })
     }

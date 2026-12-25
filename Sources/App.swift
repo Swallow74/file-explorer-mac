@@ -157,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Settings.shared.applyTheme()
         let env = ProcessInfo.processInfo.environment
         if env["WINEXP_TEST"] == "drop" { DropHighlight.forceOn = true }
-        let start: Location = env["WINEXP_START"].map { SFTP.location(from: $0) ?? .folder(URL(fileURLWithPath: $0)) } ?? .home
+        let start: Location = env["WINEXP_START"].map { SFTP.location(from: $0) ?? .folder(Mounts.url($0)) } ?? .home
         FileViewer.installRevealHandler(self)
         if !(openedFromEvent && AppState.shared.hasWindows) {
             if !Session.restore() { AppState.shared.openNewWindow(at: start) }

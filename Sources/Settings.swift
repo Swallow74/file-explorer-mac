@@ -470,7 +470,7 @@ final class Settings: ObservableObject {
     // MARK: Pinning
 
     func isPinned(_ url: URL) -> Bool {
-        pinned.contains(url.path) || Places.defaultPinnedPaths.contains(url.resolvingSymlinksInPath().path)
+        pinned.contains(url.path) || Places.defaultPinnedPaths.contains(Places.realPath(url))
     }
 
     func pin(_ url: URL) {

@@ -24,6 +24,7 @@ enum Demo {
         let ex = model.active
         let prefs = Prefs.shared
         let settings = Settings.shared
+        ex.navExpanded = []   // the drives of whoever runs it stay out of the pictures
 
         let steps: [Step] = [
             Step(name: "home", action: { ex.go(to: .home) }, hold: 1.6),
@@ -31,7 +32,12 @@ enum Demo {
             Step(name: "sort-size", action: {
                 ex.sortKey = .size; ex.sortAscending = false; ex.resort()
             }, hold: 1.2),
+            Step(name: "grouping", action: {
+                ex.sortKey = .name; ex.sortAscending = true; ex.resort()
+                ex.groupBy = "Date modified"
+            }, hold: 1.4),
             Step(name: "icons", action: {
+                ex.groupBy = "(None)"
                 ex.sortKey = .name; ex.sortAscending = true; ex.resort()
                 ex.viewMode = .largeIcons
             }, hold: 1.7),
@@ -68,9 +74,11 @@ enum Demo {
                 let items = Array(ex.tab.items.prefix(6))
                 if !items.isEmpty { ex.sheet = .batchRename(items) }
             }, hold: 2.0),
-            Step(name: "settings", action: {
-                ex.sheet = nil
+            Step(name: "palette", action: {
                 model.toggleDual()
+                ex.sheet = .palette
+            }, hold: 1.6),
+            Step(name: "settings", action: {
                 SettingsDialog.initialTab = 0
                 ex.sheet = .settings
             }, hold: 1.7),

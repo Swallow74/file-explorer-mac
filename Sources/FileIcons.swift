@@ -296,10 +296,24 @@ struct ItemIcon: View {
 struct SystemIcon: View {
     let url: URL
     let size: CGFloat
+    @State private var fetched: NSImage?
+
     var body: some View {
-        Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+        let remote = Loader.isRemote(url)
+        Image(nsImage: remote ? fetched ?? NSWorkspace.shared.icon(for: .applicationBundle)
+                              : NSWorkspace.shared.icon(forFile: url.path))
             .resizable()
             .frame(width: size, height: size)
+            .onAppear {
+                guard remote, fetched == nil else { return }
+                Mounts.ask(about: [url.path]) { () -> NSImage? in
+                    // Drawn there too: NSImage would read the file only when shown.
+                    let icon = NSWorkspace.shared.icon(forFile: url.path)
+                    var rect = CGRect(x: 0, y: 0, width: size * 2, height: size * 2)
+                    return icon.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+                        .map { NSImage(cgImage: $0, size: NSSize(width: size, height: size)) }
+                } then: { fetched = $0 }
+            }
     }
 }
 

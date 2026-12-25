@@ -45,12 +45,19 @@ enum FileViewer {
 
     /// Folders open in a tab; files are revealed (parent folder, item selected).
     static func open(_ urls: [URL]) {
+        Mounts.ask(about: urls.map(\.path)) {
+            urls.compactMap { url -> (URL, Bool)? in
+                var isDir: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { return nil }
+                let isPackage = (try? url.resourceValues(forKeys: [.isPackageKey]))?.isPackage ?? false
+                return (url, isDir.boolValue && !isPackage)
+            }
+        } then: { show($0) }
+    }
+
+    private static func show(_ targets: [(url: URL, folder: Bool)]) {
         var first = true
-        for url in urls {
-            var isDir: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { continue }
-            let isPackage = (try? url.resourceValues(forKeys: [.isPackageKey]))?.isPackage ?? false
-            let folder = isDir.boolValue && !isPackage
+        for (url, folder) in targets {
             let target = folder ? url : url.deletingLastPathComponent()
             let ex: Explorer?
             if let active = AppState.shared.active {
@@ -86,7 +93,7 @@ enum FileViewer {
         return list.compactMap { d in
             if let u = d.coerce(toDescriptorType: typeFileURL),
                let s = String(data: u.data, encoding: .utf8) { return URL(string: s) }
-            return d.stringValue.map { URL(fileURLWithPath: $0) }
+            return d.stringValue.map { Mounts.url($0) }
         }
     }
 }
@@ -189,7 +196,7 @@ enum TrashLog {
 
     private static func save(_ map: [String: String]) {
         // Entries whose file left the Trash some other way are dead weight.
-        let live = map.filter { FileManager.default.fileExists(atPath: $0.key) }
+        let live = map.filter { Mounts.isRemote($0.key) || FileManager.default.fileExists(atPath: $0.key) }
         try? JSONEncoder().encode(live).write(to: storeURL, options: .atomic)
     }
 

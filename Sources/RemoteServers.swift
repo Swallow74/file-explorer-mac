@@ -103,18 +103,9 @@ enum RemoteServers {
         return nil
     }
 
-    static func mountedVolumes() -> [URL] {
-        FileManager.default.mountedVolumeURLs(
-            includingResourceValuesForKeys: [.volumeIsLocalKey],
-            options: [.skipHiddenVolumes]) ?? []
-    }
+    static func mountedVolumes() -> [URL] { Mounts.table().filter(\.isBrowsable).map(\.url) }
 
-    static func networkVolumes() -> [URL] {
-        mountedVolumes().filter { url in
-            let local = (try? url.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal
-            return local == false
-        }
-    }
+    static func networkVolumes() -> [URL] { Mounts.table().filter { $0.isBrowsable && !$0.isLocal }.map(\.url) }
 
     static func eject(_ url: URL) {
         try? NSWorkspace.shared.unmountAndEjectDevice(at: url)

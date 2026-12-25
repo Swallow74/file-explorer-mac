@@ -478,6 +478,8 @@ final class Explorer: ObservableObject {
     var onInteract: (() -> Void)?
     var searchWork: DispatchWorkItem?
     private var watcher: DirectoryWatcher?
+    /// The network folder whose latest listing has not come back yet.
+    private var listing: (gen: Int, url: URL)?
 
     var tab: TabState {
         get { tabs[min(active, tabs.count - 1)] }
@@ -525,6 +527,9 @@ final class Explorer: ObservableObject {
     /// `quiet`: a background refresh of the folder already on screen — no
     /// hourglass over it while a network listing runs.
     func reload(quiet: Bool = false) {
+        // A server that is off keeps its listing pending for minutes: coming
+        // back to the app must not stack another blocked thread on it.
+        if quiet, let listing, listing.gen == loadGen, tab.location == .folder(listing.url) { return }
         NavCache.shared.clear()
         let loc = tab.location
         setLayout(FolderViews.layout(for: loc))
@@ -587,10 +592,23 @@ final class Explorer: ObservableObject {
             let tabID = tab.id
             let showHidden = prefs.showHidden
             if !quiet { waitingTab = tabID }
+            listing = (gen, url)
+            // SMB can wait forever for a server that is off. Say so after a
+            // while; if it was only asleep, the listing still lands here.
+            if !quiet {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+                    guard let self, self.listing?.gen == gen, gen == self.loadGen,
+                          let i = self.tabs.firstIndex(where: { $0.id == tabID }), self.tabs[i].location == loc else { return }
+                    if self.waitingTab == tabID { self.waitingTab = nil }
+                    self.tabs[i].items = []
+                    self.tabs[i].issue = .missing
+                }
+            }
             DispatchQueue.global(qos: .userInitiated).async {
                 let children = Loader.contents(of: url, showHidden: showHidden)
                 let issue = children.isEmpty ? LoadIssue.check(url) : nil
                 DispatchQueue.main.async {
+                    if self.listing?.gen == gen { self.listing = nil }
                     if self.waitingTab == tabID, gen == self.loadGen { self.waitingTab = nil }
                     self.apply(children, toTab: tabID, expecting: loc, gen: gen, issue: issue)
                 }
@@ -1451,7 +1469,7 @@ final class Explorer: ObservableObject {
     func showProperties() {
         guard remote == nil else { NSSound.beep(); return }
         let sel = selectedItems
-        if sel.isEmpty, let dir = currentDirectory, let item = Loader.item(at: dir) {
+        if sel.isEmpty, let dir = currentDirectory, let item = Loader.folderNow(at: dir) {
             sheet = .properties([item])
         } else if !sel.isEmpty {
             sheet = .properties(sel)
@@ -1613,12 +1631,22 @@ final class Explorer: ObservableObject {
         if text.hasPrefix("~") {
             text = Places.home.path + String(text.dropFirst())
         }
-        let url = URL(fileURLWithPath: (text as NSString).expandingTildeInPath)
-        var isDir: ObjCBool = false
-        if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) {
-            if isDir.boolValue { go(to: url) } else { NSWorkspace.shared.open(url) }
-        } else {
-            sheet = .error(tr("Windows can't find '%@'. Check the spelling and try again.", raw))
+        let path = (text as NSString).expandingTildeInPath
+        let tabID = tab.id, gen = loadGen, remote = Mounts.isRemote(path)
+        if remote { waitingTab = tabID }
+        Mounts.ask(about: [path]) { () -> (url: URL, isDir: Bool)? in
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else { return nil }
+            return (URL(fileURLWithPath: path), isDir.boolValue)
+        } then: { found in
+            if remote {
+                guard gen == self.loadGen, self.tab.id == tabID else { return }   // gone elsewhere meanwhile
+                self.waitingTab = nil
+            }
+            guard let found else {
+                self.sheet = .error(tr("Windows can't find '%@'. Check the spelling and try again.", raw)); return
+            }
+            if found.isDir { self.go(to: found.url) } else { NSWorkspace.shared.open(found.url) }
         }
     }
 }

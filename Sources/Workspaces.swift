@@ -76,12 +76,12 @@ enum Workspaces {
                 guard let sep = rest.firstIndex(of: "|") else { return .home }
                 let zipPath = unesc(String(rest[..<sep]))
                 guard !zipPath.isEmpty,
-                      FileManager.default.fileExists(atPath: zipPath)
+                      Mounts.isRemote(zipPath) || FileManager.default.fileExists(atPath: zipPath)
                 else { return .home }  // the archive is gone: open Home, not a ghost tab
-                return .archive(URL(fileURLWithPath: zipPath), unesc(String(rest[rest.index(after: sep)...])))
+                return .archive(Mounts.url(zipPath, isDirectory: false), unesc(String(rest[rest.index(after: sep)...])))
             }
             if let server = SFTP.location(from: path) { return server }
-            return .folder(URL(fileURLWithPath: path))
+            return .folder(Mounts.url(path))
         }
     }
 

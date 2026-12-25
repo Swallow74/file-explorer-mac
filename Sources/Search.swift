@@ -268,7 +268,7 @@ extension Explorer {
     }
 
     func run(_ search: SavedSearch) {
-        go(to: URL(fileURLWithPath: search.folder))
+        go(to: Mounts.url(search.folder))
         updateSearch(search.query)
     }
 

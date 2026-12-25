@@ -368,6 +368,7 @@ enum SelfTest {
         checkFolderViews(ex: ex, root: root)
         checkCommands(ex: ex)
         checkTabs(root: root)
+        checkMounts(root: root)
         checkNewFiles(root: root)
         checkSFTP(root: root)
 

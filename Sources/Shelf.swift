@@ -15,22 +15,20 @@ final class Shelf: ObservableObject {
         // draw until the mount answers. Network prefixes come from the kernel
         // mount table, which replies even when the servers do not.
         let paths = Store.defaults.stringArray(forKey: "shelf") ?? []
-        let network = Self.networkPrefixes()
         var local: [FileItem] = []
-        var remote: [URL] = []
+        var remote: [String] = []
         for p in paths {
-            let url = URL(fileURLWithPath: p)
-            if Self.onNetwork(url, network) { remote.append(url) }
-            else if let item = Loader.item(at: url) { local.append(item) }
+            if Mounts.isRemote(p) { remote.append(p) }
+            else if let item = Loader.item(at: URL(fileURLWithPath: p)) { local.append(item) }
         }
         items = local
         Self.loadRemote(remote)
     }
 
-    private static func loadRemote(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
+    private static func loadRemote(_ paths: [String]) {
+        guard !paths.isEmpty else { return }
         DispatchQueue.global(qos: .userInitiated).async {
-            let fetched = urls.compactMap { Loader.item(at: $0) }
+            let fetched = paths.compactMap { Loader.item(at: URL(fileURLWithPath: $0)) }
             DispatchQueue.main.async {
                 guard !fetched.isEmpty else { return }
                 let have = Set(Shelf.shared.items.map(\.url))
@@ -40,23 +38,18 @@ final class Shelf: ObservableObject {
         }
     }
 
-    private static func networkPrefixes() -> [String] {
-        RemoteServers.networkVolumes().map { $0.path + "/" }
-    }
-
-    private static func onNetwork(_ url: URL, _ prefixes: [String]) -> Bool {
-        prefixes.contains { url.path.hasPrefix($0) }
-    }
-
     private func persist() {
         Store.defaults.set(items.map(\.url.path), forKey: "shelf")
     }
 
     func add(_ urls: [URL]) {
+        var remote: [String] = []
         for url in urls where !items.contains(where: { $0.url == url }) {
-            if let item = Loader.item(at: url) { items.append(item) }
+            if Loader.isRemote(url) { remote.append(url.path) }
+            else if let item = Loader.item(at: url) { items.append(item) }
         }
         persist()
+        Self.loadRemote(remote)
     }
 
     func remove(_ item: FileItem) {
@@ -73,11 +66,10 @@ final class Shelf: ObservableObject {
     /// Local items are checked inline (one fast stat each); network items are
     /// checked off the main thread so a sleeping share cannot freeze the pane.
     func prune() {
-        let network = Self.networkPrefixes()
         let before = items.count
-        items = items.filter { Self.onNetwork($0.url, network) || FileManager.default.fileExists(atPath: $0.url.path) }
+        items = items.filter { Loader.isRemote($0.url) || FileManager.default.fileExists(atPath: $0.url.path) }
         if items.count != before { persist() }
-        let remote = items.filter { Self.onNetwork($0.url, network) }
+        let remote = items.filter { Loader.isRemote($0.url) }
         guard !remote.isEmpty else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             let dead = Set(remote.filter { !FileManager.default.fileExists(atPath: $0.url.path) }.map(\.url))

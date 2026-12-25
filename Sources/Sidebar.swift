@@ -385,7 +385,7 @@ struct NavRow: View {
             })
         }
         entries.append(MenuEntry(title: tr("Change icon…"), icon: .palette) {
-            if let i = Loader.item(at: url) { ex.sheet = .folderIcon(i) }
+            if let i = Loader.folderNow(at: url) { ex.sheet = .folderIcon(i) }
         })
         entries.append(.sep())
         entries.append(MenuEntry(title: tr("Copy as path"), icon: .copy) {
@@ -393,7 +393,7 @@ struct NavRow: View {
             NSPasteboard.general.setString(url.path, forType: .string)
         })
         entries.append(MenuEntry(title: tr("Properties"), icon: .properties) {
-            if let i = Loader.item(at: url) { ex.sheet = .properties([i]) }
+            if let i = Loader.folderNow(at: url) { ex.sheet = .properties([i]) }
         })
         return entries
     }
@@ -416,10 +416,10 @@ enum DropHandler {
     }
 
     static func pinIfFolder(_ url: URL) {
-        guard url.isFileURL,
-              (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-        else { return }
-        Settings.shared.pin(url)
+        guard url.isFileURL else { return }
+        Mounts.ask(about: [url.path]) {
+            (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        } then: { if $0 { Settings.shared.pin(url) } }
     }
 
     /// True when the drag carries a Quick access entry rather than files.
@@ -489,7 +489,8 @@ enum DropHandler {
     }
 
     private static func volumeID(of url: URL) -> String {
-        (try? url.resourceValues(forKeys: [.volumeIdentifierKey]))
+        if let share = Mounts.resolve(url.path).share { return share }
+        return (try? url.resourceValues(forKeys: [.volumeIdentifierKey]))
             .flatMap { $0.volumeIdentifier as? NSObject }?.description ?? ""
     }
 }

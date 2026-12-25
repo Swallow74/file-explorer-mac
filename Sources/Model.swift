@@ -129,8 +129,11 @@ struct FileItem: Identifiable, Hashable {
         return FolderSizes.shared.bytes(url, request: false) ?? -1
     }
 
-    var modifiedText: String { FileItem.winDate.string(from: modified) }
-    var createdText: String { FileItem.winDate.string(from: created) }
+    var modifiedText: String { FileItem.dateText(modified) }
+    var createdText: String { FileItem.dateText(created) }
+
+    /// Blank for a date that is not known.
+    private static func dateText(_ date: Date) -> String { date == .distantPast ? "" : winDate.string(from: date) }
 
     // The thousands separator and the date layout follow the app language;
     // English keeps the Windows layout (1,234 / 7/11/2026 3:01 PM).
@@ -262,7 +265,7 @@ enum PlaceAccent { case neutral, blue, green, teal, purple, orange, pink, red }
 enum Places {
     static let home = FileManager.default.homeDirectoryForCurrentUser
 
-    static func url(_ name: String) -> URL { home.appendingPathComponent(name) }
+    static func url(_ name: String) -> URL { home.appendingPathComponent(name, isDirectory: true) }
 
     static var oneDrive: URL? {
         let cloud = home.appendingPathComponent("Library/CloudStorage")
@@ -311,6 +314,8 @@ enum Places {
     /// System-reported location (honours relocated folders), symlinks resolved; falls back to ~/<name>.
     private static func std(_ dir: FileManager.SearchPathDirectory, _ fallback: String) -> URL {
         let u = FileManager.default.urls(for: dir, in: .userDomainMask).first ?? url(fallback)
+        let real = Mounts.resolve(u.path)
+        if real.share != nil { return URL(fileURLWithPath: real.path, isDirectory: true) }
         let r = u.resolvingSymlinksInPath()
         return FileManager.default.fileExists(atPath: r.path) ? r : url(fallback).resolvingSymlinksInPath()
     }
@@ -366,7 +371,7 @@ enum Places {
             return !settings.hiddenPlaces.contains(path)
         }
         for path in settings.pinned {
-            let url = URL(fileURLWithPath: path)
+            let url = Mounts.url(path)
             guard !list.contains(where: { $0.url?.path == path }) else { continue }
             list.append(Place(id: "pin:\(path)", title: displayName(for: url),
                               icon: icon(for: url), url: url, accent: accentFor(url)))
@@ -399,17 +404,23 @@ enum Places {
         return list
     }
 
+    /// Symlinks followed, without ever waiting for a server.
+    static func realPath(_ url: URL) -> String {
+        let real = Mounts.resolve(url.path)
+        return real.share == nil ? url.resolvingSymlinksInPath().path : real.path
+    }
+
     static func displayName(for url: URL) -> String {
         if url.path == home.path { return NSUserName() }
         if url.path == "/" { return tr("Local Disk (C:)") }
         if url.path == trash.path { return tr("Recycle Bin") }
         if url.path == applications.path { return tr("Applications") }
-        if url.resolvingSymlinksInPath().path == videos.path { return tr("Videos") }
+        if realPath(url) == videos.path { return tr("Videos") }
         return url.lastPathComponent
     }
 
     static func icon(for url: URL) -> Icon {
-        switch url.resolvingSymlinksInPath().path {
+        switch realPath(url) {
         case desktop.path: return .desktop
         case downloads.path: return .download
         case documents.path: return .document
@@ -436,7 +447,7 @@ enum LoadIssue: Equatable {
         switch errno {
         case EPERM, EACCES: return .denied
         case ENOENT, ENOTDIR: return .missing
-        default: return nil
+        case let code: return .failed(String(cString: strerror(code)))
         }
     }
 }
@@ -450,6 +461,8 @@ enum Loader {
     static func item(at url: URL, tags: Bool = false) -> FileItem? {
         let v = try? url.resourceValues(forKeys: Set(keys))
         let name = v?.name ?? url.lastPathComponent
+        // Tags are read through a link: not through one that ends on a share.
+        let tags = tags && !(v?.isSymbolicLink == true && isRemote(url))
         return FileItem(
             url: url,
             name: name,
@@ -466,6 +479,17 @@ enum Loader {
         )
     }
 
+    /// A folder described by its path alone, for shares: asking for its dates
+    /// could wait minutes for a server that is off.
+    static func folder(at url: URL) -> FileItem {
+        let name = url.lastPathComponent
+        return FileItem(url: url, name: name, isDirectory: true, isPackage: false, isHidden: name.hasPrefix("."),
+                        isSymlink: false, size: 0, modified: .distantPast, created: .distantPast, ext: url.pathExtension)
+    }
+
+    /// A folder for a menu or a dialog, on the main thread.
+    static func folderNow(at url: URL) -> FileItem? { isRemote(url) ? folder(at: url) : item(at: url) }
+
     static func fileMode(_ url: URL) -> mode_t {
         var info = stat()
         return lstat(url.path, &info) == 0 ? info.st_mode : 0
@@ -473,6 +497,17 @@ enum Loader {
 
     static func contents(of url: URL, showHidden: Bool) -> [FileItem] {
         let fm = FileManager.default
+        // A folder with a share mounted in it (~/NAS): Foundation would stat the
+        // share too, and hang the whole listing when its server is off.
+        let shares = Mounts.shares(in: url.path)
+        if !shares.isEmpty {
+            // Symlinks followed, as Foundation reports the children.
+            let real = URL(fileURLWithPath: Mounts.resolve(url.path).path, isDirectory: true)
+            return Mounts.entries(of: real.path).compactMap { entry in
+                let child = real.appendingPathComponent(entry.name, isDirectory: entry.isDirectory)
+                return shares.contains(entry.name.lowercased()) ? folder(at: child) : item(at: child, tags: true)
+            }.filter { showHidden || !$0.isHidden }
+        }
         let tags = !isRemote(url)
         guard let urls = try? fm.contentsOfDirectory(
             at: url, includingPropertiesForKeys: keys,
@@ -483,31 +518,20 @@ enum Loader {
 
     /// Mounted local volumes. Network shares are listed under Network only.
     ///
-    /// The mount-table pass asks ONLY for `volumeIsLocalKey`: fetching real
-    /// attributes (dates, sizes) here would wake every mounted network
-    /// volume — a sleeping NAS blocks the whole call for minutes. The detail
-    /// values are then read from local volumes only, which always answer.
+    /// Runs on the main thread, so the details (dates, sizes) are read from
+    /// local volumes only: a sleeping NAS would block for minutes.
     static func volumes() -> [FileItem] {
-        let fm = FileManager.default
         var out: [FileItem] = []
         if let root = item(at: URL(fileURLWithPath: "/")) { out.append(root) }
-        let mounted = fm.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeIsLocalKey],
-                                           options: [.skipHiddenVolumes]) ?? []
-        for u in mounted where u.path != "/" {
-            if (try? u.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == false { continue }
-            if let i = item(at: u) { out.append(i) }
+        for v in Mounts.table() where v.isLocal && v.isBrowsable && v.path != "/" {
+            if let i = item(at: v.url) { out.append(i) }
         }
         return out
     }
 
-    /// Whether the volume holding `url` is mounted over the network (SMB,
-    /// AFP, NFS, WebDAV...). The kernel's mount table answers instantly —
-    /// unlike the share itself, which may take minutes to wake up.
-    static func isRemote(_ url: URL) -> Bool {
-        var s = statfs()
-        guard statfs(url.path, &s) == 0 else { return false }
-        return s.f_flags & UInt32(MNT_LOCAL) == 0
-    }
+    /// Whether `url` lives on a network volume (SMB, AFP, NFS, WebDAV...).
+    /// Never waits for the server: safe on the main thread.
+    static func isRemote(_ url: URL) -> Bool { Mounts.isRemote(url.path) }
 
     /// Windows-style natural sort: folders first, then numeric-aware name comparison.
     /// Exception: by date folders are sorted together with files.
