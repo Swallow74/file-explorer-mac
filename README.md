@@ -244,7 +244,7 @@ The gear at the right end of the command bar, also in the `...` menu, the backgr
 
 **Pinning.** Right-click any folder, in the list or the sidebar, then choose *Pin to Quick access*.
 
-**Custom folder icons.** Right-click a folder and choose *Change icon*, then pick a Fluent glyph and a colour, or tint the standard folder. It applies in the file list, the sidebar and the Home tiles.
+**Custom folder icons.** Right-click a folder and choose *Change icon*, then pick a Fluent glyph and a colour, or tint the standard folder. Folders with no colour of their own are azure, the first swatch of the palette. It applies in the file list, the sidebar and the Home tiles.
 
 <br clear="right">
 
@@ -385,6 +385,7 @@ Development helpers: `WINEXP_START=<path>` opens at a folder (or an `sftp://` ad
 - **Drives.** The boot volume is labelled `Local Disk (C:)`, other locally mounted volumes appear under This PC by their own names, and network-mounted volumes appear only under Network.
 - **Quick access starts with Applications too.** Windows has no `/Applications`; the Mac does, so it is pinned in the sidebar next to the six Windows defaults, with a glyph of its own.
 - **The favourites can be reordered.** The Finder's sidebar list is fixed; here you drag a Quick access entry onto another one, or use *Move up* / *Move down*, and the order is remembered.
+- **Folders are azure**, not Windows' yellow: the default is a colour of the *Change icon* palette, where the yellow is still one click away.
 - **"Account disconnected"** reports what is actually on the Mac. It reads *iCloud Drive* or *OneDrive* when either is present, and *Account disconnected* when neither is.
 - **Views are per folder**, as in Windows, but one switch in Settings makes them the same everywhere.
 - **Files on a server are not local files**: no Recycle Bin, no undo and no thumbnails there, and a file opened from a server is a copy — save it and upload it to change the original.

@@ -4,42 +4,12 @@ import QuickLookThumbnailing
 
 // MARK: - Windows 11 folder
 
+/// The standard folder, in the same azure the "Change icon" palette offers.
 struct FolderIcon: View {
     var size: CGFloat = 16
-    var open: Bool = false
 
     var body: some View {
-        Canvas { ctx, sz in
-            let w = sz.width, h = sz.height
-            let r = w * 0.085
-
-            // Back panel / tab
-            var tab = Path()
-            let tabTop = h * 0.115, tabBottom = h * 0.46
-            tab.move(to: CGPoint(x: 0, y: tabTop + r))
-            tab.addQuadCurve(to: CGPoint(x: r, y: tabTop), control: CGPoint(x: 0, y: tabTop))
-            tab.addLine(to: CGPoint(x: w * 0.355, y: tabTop))
-            tab.addLine(to: CGPoint(x: w * 0.475, y: h * 0.245))
-            tab.addLine(to: CGPoint(x: w, y: h * 0.245))
-            tab.addLine(to: CGPoint(x: w, y: tabBottom))
-            tab.addLine(to: CGPoint(x: 0, y: tabBottom))
-            tab.closeSubpath()
-            ctx.fill(tab, with: .linearGradient(
-                Gradient(colors: [Color(red: 0.91, green: 0.66, blue: 0.05),
-                                  Color(red: 0.84, green: 0.58, blue: 0.0)]),
-                startPoint: CGPoint(x: 0, y: tabTop), endPoint: CGPoint(x: 0, y: tabBottom)))
-
-            // Front panel
-            let bodyTop = h * 0.245
-            let body = Path(roundedRect: CGRect(x: 0, y: bodyTop, width: w, height: h - bodyTop - h * 0.09),
-                            cornerRadius: r, style: .continuous)
-            ctx.fill(body, with: .linearGradient(
-                Gradient(colors: [Color(red: 1.0, green: 0.88, blue: 0.50),
-                                  Color(red: 1.0, green: 0.78, blue: 0.24)]),
-                startPoint: CGPoint(x: w * 0.2, y: bodyTop),
-                endPoint: CGPoint(x: w * 0.9, y: h)))
-        }
-        .frame(width: size, height: size)
+        TintedFolderIcon(size: size, color: Color(hex: FolderStyle.defaultTint))
     }
 }
 

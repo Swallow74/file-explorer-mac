@@ -552,7 +552,7 @@ struct FolderIconDialog: View {
     ]
 
     private let palette: [String] = [
-        "FFCE44", "4CC2FF", "5FD9CF", "6CCB5F", "FFB556", "FF8A80",
+        FolderStyle.defaultTint, "FFCE44", "5FD9CF", "6CCB5F", "FFB556", "FF8A80",
         "FF9DC4", "C9A2FF", "9AA5B1", "FFFFFF",
     ]
 

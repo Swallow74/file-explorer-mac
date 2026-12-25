@@ -279,6 +279,9 @@ enum Command: String, Codable, CaseIterable {
 // MARK: - Folder appearance overrides
 
 struct FolderStyle: Codable, Hashable {
+    /// Colour of folders with no tint of their own; also a swatch in the palette.
+    static let defaultTint = "4CC2FF"
+
     /// Icon.rawValue, or "folder" for the standard Windows folder.
     var icon: String = "folder"
     /// sRGB hex, e.g. "FFCE44".

@@ -88,9 +88,6 @@ enum Win {
 
     // MARK: - Semantic
 
-    static let folderTop    = c(0xFFD75E)
-    static let folderBody   = c(0xFFCE44)
-    static let folderTab    = c(0xE0A100)
     static let danger       = dyn(c(0xFF99A4), c(0xC42B1C))
 
     // MARK: - Metrics (device-independent points, matching Win11 at 100%)
