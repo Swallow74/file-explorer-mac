@@ -6,7 +6,7 @@ import AppKit
 struct TransferJob: Identifiable {
     enum Kind: String {
         case copy = "Copying", move = "Moving", delete = "Deleting"
-        case compress = "Compressing", extract = "Extracting"
+        case compress = "Compressing", extract = "Extracting", download = "Downloading", upload = "Uploading"
         var label: String { tr(rawValue) }
     }
     enum State: Equatable { case waiting, running, finished, cancelled, failed(String) }
@@ -178,6 +178,9 @@ final class TransferQueue: ObservableObject {
             cancelLock.broadcast()
         }
     }
+
+    /// Drops a finished job from the list, when it is about to be run again.
+    func forget(_ id: UUID) { jobs.removeAll { $0.id == id && !$0.isActive } }
 
     func clearFinished() {
         jobs.removeAll { !$0.isActive }

@@ -23,6 +23,8 @@ struct FileItem: Identifiable, Hashable {
     /// Finder tags, as stored: "Name" or "Name\n<colour 1-7>". Left empty on network volumes, where reading them costs
     /// one extended-attribute round trip per file.
     var tags: [String] = []
+    /// st_mode, read with the tags; 0 where it was not.
+    var mode: mode_t = 0
 
     var id: String { url.path }
 
@@ -33,7 +35,7 @@ struct FileItem: Identifiable, Hashable {
     /// self only if nothing it draws changed — otherwise SwiftUI skips the
     /// redraw and a file rewritten in place keeps its old size and date.
     static func == (a: FileItem, b: FileItem) -> Bool {
-        a.url == b.url && a.size == b.size && a.modified == b.modified && a.tags == b.tags
+        a.url == b.url && a.size == b.size && a.modified == b.modified && a.tags == b.tags && a.mode == b.mode
     }
     func hash(into h: inout Hasher) { h.combine(url) }
 
@@ -43,6 +45,13 @@ struct FileItem: Identifiable, Hashable {
         if Prefs.shared.showExtensions { return name }
         let stem = (name as NSString).deletingPathExtension
         return stem.isEmpty ? name : stem
+    }
+
+    /// "rwxr-xr-x", as ls writes it.
+    var permissionsText: String { mode == 0 ? "" : FileItem.permissionsText(mode) }
+
+    static func permissionsText(_ mode: mode_t) -> String {
+        String((0..<9).map { i in mode & (0o400 >> mode_t(i)) != 0 ? Array("rwxrwxrwx")[i] : "-" })
     }
 
     var kind: FileKind {
@@ -167,12 +176,12 @@ struct FileItem: Identifiable, Hashable {
 
 // MARK: - Sorting / view modes
 
-enum SortKey: String, CaseIterable {
-    case name = "Name", modified = "Date modified", type = "Type", size = "Size", created = "Date created"
+enum SortKey: String, CaseIterable, Codable {
+    case name = "Name", modified = "Date modified", type = "Type", size = "Size", created = "Date created", tags = "Tags", permissions = "Permissions"
     var label: String { tr(rawValue) }
 }
 
-enum ViewMode: String, CaseIterable {
+enum ViewMode: String, CaseIterable, Codable {
     case extraLargeIcons = "Extra large icons"
     case largeIcons = "Large icons"
     case mediumIcons = "Medium icons"
@@ -181,6 +190,7 @@ enum ViewMode: String, CaseIterable {
     case details = "Details"
     case tiles = "Tiles"
     case content = "Content"
+    case columns = "Columns"
 
     var label: String { tr(rawValue) }
 
@@ -204,6 +214,7 @@ enum ViewMode: String, CaseIterable {
         case .details: return .viewDetails
         case .tiles: return .viewTiles
         case .content: return .viewContent
+        case .columns: return .viewColumns
         }
     }
 
@@ -417,7 +428,7 @@ enum Places {
 
 /// Why a folder shows nothing, when it is not because it is empty.
 enum LoadIssue: Equatable {
-    case denied, missing
+    case denied, missing, failed(String)
 
     /// Asked only for a listing that came back empty; same thread as the listing.
     static func check(_ url: URL) -> LoadIssue? {
@@ -450,8 +461,14 @@ enum Loader {
             modified: v?.contentModificationDate ?? .distantPast,
             created: v?.creationDate ?? .distantPast,
             ext: url.pathExtension,
-            tags: tags ? Tags.read(url) : []
+            tags: tags ? Tags.read(url) : [],
+            mode: tags ? fileMode(url) : 0
         )
+    }
+
+    static func fileMode(_ url: URL) -> mode_t {
+        var info = stat()
+        return lstat(url.path, &info) == 0 ? info.st_mode : 0
     }
 
     static func contents(of url: URL, showHidden: Bool) -> [FileItem] {
@@ -518,6 +535,14 @@ enum Loader {
             case .type:
                 cmp = a.typeName.localizedCompare(b.typeName)
                 if cmp == .orderedSame { cmp = nameCompare(a.name, b.name) }
+            case .permissions:
+                cmp = a.permissionsText == b.permissionsText ? nameCompare(a.name, b.name)
+                    : a.permissionsText.compare(b.permissionsText)
+            case .tags:
+                // Untagged items last, whatever the direction of the names.
+                let x = a.tags.map(Tags.name).joined(separator: ","), y = b.tags.map(Tags.name).joined(separator: ",")
+                if x.isEmpty != y.isEmpty { return !x.isEmpty }
+                cmp = x == y ? nameCompare(a.name, b.name) : nameCompare(x, y)
             case .size:
                 let x = a.sortSize, y = b.sortSize
                 cmp = x == y ? nameCompare(a.name, b.name) : (x < y ? .orderedAscending : .orderedDescending)
@@ -538,12 +563,11 @@ enum Loader {
 
 // MARK: - Preferences
 
-/// Where preferences live. Test and demo runs get their own scratch domain so
-/// they can never disturb the settings of a real install.
+/// Where preferences live. Any run with a WINEXP_ variable gets its own scratch domain, so
+/// it can never disturb the settings of a real install.
 enum Store {
     static let defaults: UserDefaults = {
-        let env = ProcessInfo.processInfo.environment
-        guard env["WINEXP_SELFTEST"] != nil || env["WINEXP_DEMO"] != nil else {
+        guard ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("WINEXP_") }) else {
             return .standard
         }
         let suite = "com.winexplorer.mac.scratch"
@@ -572,6 +596,13 @@ final class Prefs: ObservableObject {
     @Published var dualPane: Bool { didSet { d.set(dualPane, forKey: "dualPane") } }
     @Published var showShelf: Bool { didSet { d.set(showShelf, forKey: "showShelf") } }
     @Published var folderSizes: Bool { didSet { d.set(folderSizes, forKey: "folderSizes") } }
+    /// Each folder keeps its own view; off, one view serves them all.
+    @Published var rememberViews: Bool { didSet { d.set(rememberViews, forKey: "rememberViews") } }
+    @Published var restoreSession: Bool { didSet { d.set(restoreSession, forKey: "restoreSession") } }
+    /// Columns shown in Details beside the name, and the widths dragged for them.
+    @Published var detailColumns: Set<DetailColumn> { didSet { d.set(detailColumns.map(\.rawValue), forKey: "detailColumns") } }
+    @Published var columnWidths: [String: Double] { didSet { d.set(columnWidths, forKey: "columnWidths") } }
+    @Published var previewWidth: Double { didSet { d.set(previewWidth, forKey: "previewWidth") } }
 
     private init() {
         d.register(defaults: [
@@ -580,6 +611,8 @@ final class Prefs: ObservableObject {
             "sortKey": SortKey.name.rawValue, "sortAscending": true, "groupBy": "(None)",
             "itemCheckBoxes": false, "compactMode": false, "showAccountStatus": true,
             "dualPane": false, "showShelf": false, "folderSizes": false,
+            "rememberViews": true, "restoreSession": true, "previewWidth": 320.0,
+            "detailColumns": DetailColumn.standard.map(\.rawValue),
         ])
         showHidden = d.bool(forKey: "showHidden")
         showExtensions = d.bool(forKey: "showExtensions")
@@ -596,5 +629,10 @@ final class Prefs: ObservableObject {
         dualPane = d.bool(forKey: "dualPane")
         showShelf = d.bool(forKey: "showShelf")
         folderSizes = d.bool(forKey: "folderSizes")
+        rememberViews = d.bool(forKey: "rememberViews")
+        restoreSession = d.bool(forKey: "restoreSession")
+        detailColumns = Set((d.stringArray(forKey: "detailColumns") ?? []).compactMap(DetailColumn.init))
+        columnWidths = d.dictionary(forKey: "columnWidths") as? [String: Double] ?? [:]
+        previewWidth = d.double(forKey: "previewWidth")
     }
 }

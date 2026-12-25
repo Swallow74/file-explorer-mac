@@ -82,8 +82,9 @@ enum Command: String, Codable, CaseIterable {
     case properties, openTerminal, showInFinder
     case toggleHidden, toggleExtensions, toggleNavPane, toggleDetailsPane, togglePreviewPane
     case flatView, folderSizes, diskUsage
-    case fullScreen, openSettings
-    case viewExtraLarge, viewLarge, viewMedium, viewSmall, viewList, viewDetails, viewTiles, viewContent
+    case fullScreen, openSettings, commandPalette
+    case addToArchive
+    case viewExtraLarge, viewLarge, viewMedium, viewSmall, viewList, viewDetails, viewTiles, viewContent, viewColumns
 
     var title: String {
         switch self {
@@ -159,6 +160,9 @@ enum Command: String, Codable, CaseIterable {
         case .viewDetails: return tr("Details")
         case .viewTiles: return tr("Tiles")
         case .viewContent: return tr("Content")
+        case .viewColumns: return tr("Columns")
+        case .commandPalette: return tr("Command palette")
+        case .addToArchive: return tr("Add to archive")
         }
     }
 
@@ -168,9 +172,9 @@ enum Command: String, Codable, CaseIterable {
             return "Clipboard"
         case .selectAll, .selectNone, .invertSelection, .selectPattern:
             return "Selection"
-        case .rename, .delete, .deletePermanent, .newFolder, .newTextDocument, .compress, .createShortcut:
+        case .rename, .delete, .deletePermanent, .newFolder, .newTextDocument, .compress, .createShortcut, .addToArchive:
             return "Files"
-        case .newTab, .closeTab, .reopenTab, .nextTab, .prevTab, .newWindow, .fullScreen, .openSettings:
+        case .newTab, .closeTab, .reopenTab, .nextTab, .prevTab, .newWindow, .fullScreen, .openSettings, .commandPalette:
             return "Tabs & windows"
         case .refresh, .back, .forward, .up, .focusAddress, .focusSearch, .properties,
              .openTerminal, .showInFinder,
@@ -263,6 +267,9 @@ enum Command: String, Codable, CaseIterable {
         case .viewDetails:    return [KeyChord(code: d(6), ctrl: true, shift: true)]
         case .viewTiles:      return [KeyChord(code: d(7), ctrl: true, shift: true)]
         case .viewContent:    return [KeyChord(code: d(8), ctrl: true, shift: true)]
+        case .commandPalette: return [KeyChord(char: "p", ctrl: true, shift: true)]
+        case .addToArchive:   return [KeyChord(char: "e", ctrl: true, shift: true)]
+        case .viewColumns:    return [KeyChord(code: d(9), ctrl: true, shift: true)]
         }
     }
 
@@ -327,7 +334,9 @@ final class Settings: ObservableObject {
     /// A language code, or `L10n.system` to follow macOS.
     @Published var language: String { didSet { save(); applyLanguage() } }
     @Published var accentID: String { didSet { save() } }
-    @Published var bindings: [String: [KeyChord]] { didSet { save() } }
+    @Published var bindings: [String: [KeyChord]] {
+        didSet { save(); NotificationCenter.default.post(name: .bindingsChanged, object: nil) }
+    }
     @Published var folderStyles: [String: FolderStyle] { didSet { save() } }
     @Published var pinned: [String] { didSet { save() } }
     @Published var hiddenPlaces: Set<String> { didSet { save() } }
@@ -542,4 +551,8 @@ final class Settings: ObservableObject {
 
 extension Notification.Name {
     static let languageChanged = Notification.Name("winexp.languageChanged")
+}
+
+extension Notification.Name {
+    static let bindingsChanged = Notification.Name("winexp.bindings")
 }

@@ -12,8 +12,12 @@ struct ContentView: View {
     /// The pane the chrome is currently driving.
     private var ex: Explorer { model.active }
 
-    init(start: Location = .home) {
-        _model = StateObject(wrappedValue: WindowModel(start: start))
+    init(start: Location = .home, layout: Workspace? = nil) {
+        _model = StateObject(wrappedValue: {
+            let model = WindowModel(start: start)
+            if let layout { model.applyWorkspace(layout) }
+            return model
+        }())
     }
 
     var body: some View {
@@ -122,7 +126,7 @@ struct ContentView: View {
             case "dialog:checksums":
                 if let first = ex.tab.items.first(where: { !$0.isDirectory }) {
                     ex.sheet = .properties([first])
-                    PropertiesDialog.testTab = 2
+                    PropertiesDialog.testTab = 3
                 }
             case "dialog:settings":
                 ex.sheet = .settings
@@ -155,7 +159,7 @@ struct ContentView: View {
                 ex.toggleFlat()
             case "folder-sizes":
                 Prefs.shared.folderSizes = true
-                Prefs.shared.viewMode = .details
+                ex.viewMode = .details
                 ex.reload()
             case "commands":
                 SettingsDialog.initialTab = 4
@@ -179,6 +183,31 @@ struct ContentView: View {
                 ex.sheet = .settings
             case "settings:shortcuts":
                 ex.sheet = .settings
+            case "palette": ex.sheet = .palette
+            case "light":
+                Settings.shared.theme = .light
+                for _ in 0..<14 { ex.openTab(ex.tab.location) }
+            case "conflicts":
+                let clashes = Array(ex.tab.items.prefix(3)).map(\.url)
+                ex.sheet = .conflicts(ConflictPrompt(kind: .copy, total: 5, clashes: clashes, destination: ex.currentDirectory ?? Places.home) { _, _ in })
+            case "failed":
+                var job = TransferJob(kind: .copy, sources: ex.tab.items.map(\.url), destination: Places.home)
+                job.failures = ex.tab.items.prefix(3).map { TransferFailure(source: $0.url, destination: Places.home, message: Transfers.posix(EACCES).localizedDescription) }
+                ex.sheet = .transferFailed(job)
+            case "password":
+                if let first = ex.tab.items.first { ex.sheet = .password(PasswordPrompt(archive: first.url, retry: true) { _ in }) }
+            case "menu:search":
+                menus.show(id: "search", anchor: CGRect(x: 1000, y: 60, width: 200, height: 30), entries: ex.searchMenu(), width: 230)
+            case "compress": ex.sheet = .compress(Array(ex.tab.items.prefix(2)).map(\.url))
+            case "columns":
+                ex.viewMode = .columns
+                if let first = ex.tab.items.first { ex.select(first, extend: false, toggle: false) }
+            case "preview":
+                Prefs.shared.showPreviewPane = true
+                if let f = ex.tab.items.first(where: { !$0.isDirectory }) { ex.select(f, extend: false, toggle: false) }
+            case "permissions":
+                PropertiesDialog.testTab = 2
+                if let first = ex.tab.items.first { ex.sheet = .properties([first]) }
             case "dialog:delete":
                 if let first = ex.tab.items.first { ex.sheet = .confirmDelete([first], permanent: true) }
             default: break
@@ -298,6 +327,17 @@ struct DialogHost: View {
             ConflictDialog(prompt: prompt, onClose: { ex.sheet = nil })
         case .transferFailed(let job):
             TransferFailedDialog(job: job, onRetry: { ex.retry(job) }) { ex.sheet = nil }
+        case .message(let title, let text):
+            WinDialog(title: title, width: 420, onClose: { ex.sheet = nil }) {
+                Text(text).font(.system(size: 12, design: .monospaced)).foregroundStyle(Win.text)
+                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(20)
+            } footer: { WinDialogButton(title: tr("OK"), primary: true) { ex.sheet = nil } }
+        case .palette:
+            PaletteDialog(ex: ex) { ex.sheet = nil }
+        case .compress(let urls):
+            CompressDialog(ex: ex, urls: urls) { ex.sheet = nil }
+        case .password(let prompt):
+            PasswordDialog(prompt: prompt) { ex.sheet = nil }.id(prompt.id)
         case .selectPattern:
             SelectPatternDialog(ex: ex) { ex.sheet = nil }
         case .duplicates:
@@ -389,6 +429,8 @@ struct SplitHandle: View {
     @Binding var width: CGFloat
     let min: CGFloat
     let max: CGFloat
+    /// For a pane on the right of the handle, which grows as it moves left.
+    var inverted = false
     @State private var hovering = false
     @State private var dragBase: CGFloat?
 
@@ -407,7 +449,7 @@ struct SplitHandle: View {
                         .onChanged { g in
                             let base = dragBase ?? width
                             dragBase = base
-                            width = Swift.max(min, Swift.min(max, base + g.translation.width))
+                            width = Swift.max(min, Swift.min(max, base + (inverted ? -1 : 1) * g.translation.width))
                         }
                         .onEnded { _ in dragBase = nil })
             )

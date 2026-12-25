@@ -11,7 +11,7 @@ Same layout, same Fluent iconography, same keyboard shortcuts, driving the real 
 [![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-000000?style=flat-square&logo=apple)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-none-4CC2FF?style=flat-square)](#build)
-[![Tests](https://img.shields.io/badge/tests-221%20passing-6CCB5F?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-288%20passing-6CCB5F?style=flat-square)](#tests)
 [![Build](https://github.com/Swallow74/file-explorer-mac/actions/workflows/release.yml/badge.svg)](https://github.com/Swallow74/file-explorer-mac/actions/workflows/release.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-lightgrey?style=flat-square)](LICENSE)
 
@@ -32,11 +32,11 @@ So I built it. No Electron, no dependencies, no package manager. One `swiftc` in
 | **Pixel-faithful chrome** | Tab strip with Windows caption buttons drawn where the traffic lights normally go, breadcrumb address bar with sibling drop-downs (right-click it to copy the folder's path), command bar, status bar (with a centred, azure AlexTech.ai link). Colours come from the WinUI 3 dark and light palettes. |
 | **Redrawn Fluent icons** | Segoe Fluent Icons isn't licensed onto macOS, so every glyph is redrawn as vector geometry on Windows' own 16pt design grid, including the two-tone accent treatment on cut, copy, paste, rename, share, sort and view. |
 | **Real Windows shortcuts** | Bound to both `Ctrl` (Windows) and `Cmd` (Mac reflex), and every one of them re-mappable from Settings. |
-| **Eight view modes** | Icon grids with live thumbnails (images decoded by content, so a JPEG renamed `.webp` still shows; WebP, AVIF, HEIC, EXR, RAW, PDF, video, audio cover art, documents, text, code and fonts), List that flows into columns, Details with sortable resizable columns (folders first, except when sorting by date, which orders folders and files together), Tiles, Content. **Group by** Name, Type, Date modified or Size, with collapsible Windows-style section headers (List, Tiles and Content ignore grouping, as Windows does). |
-| **It actually does the work** | Copy, cut and move — same-volume copies are APFS clones, instant and free until modified — paste with `- Copy` naming in the same folder and the Windows "Replace or Skip Files" prompt (replace, skip, keep both) when the destination already has the names, eject for external drives, rename, ZIP, shortcuts, Recycle Bin and permanent delete, all with undo and redo. Drag and drop works inside the app, onto sidebar folders and Quick access tiles, and to and from Finder, with the drop target lighting up as you hover it. Rubber-band selection works from any empty space, additive with `Shift` or `Ctrl`. Clicking an already-selected name again turns it into an edit field, as in Explorer and Finder, while a double-click still opens. |
+| **Nine view modes** | Icon grids with live thumbnails (images decoded by content, so a JPEG renamed `.webp` still shows; WebP, AVIF, HEIC, EXR, RAW, PDF, video, audio cover art, documents, text, code and fonts), List that flows into columns, Details with sortable resizable columns (folders first, except when sorting by date, which orders folders and files together), Tiles, Content, and Miller **Columns** as in the Finder. Each folder remembers its own view, sorting and grouping. **Group by** Name, Type, Date modified or Size, with collapsible Windows-style section headers (List, Tiles and Content ignore grouping, as Windows does). |
+| **It actually does the work** | Copy, cut and move — same-volume copies are APFS clones, instant and free until modified — paste with `- Copy` naming in the same folder and the Windows "Replace or Skip Files" prompt (replace, replace if newer, skip, keep both, or decide file by file; folders merge) when the destination already has the names, eject for external drives, rename, ZIP, shortcuts, Recycle Bin and permanent delete, all with undo and redo. Drag and drop works inside the app, onto sidebar folders and Quick access tiles, and to and from Finder, with the drop target lighting up as you hover it. Rubber-band selection works from any empty space, additive with `Shift` or `Ctrl`. Clicking an already-selected name again turns it into an edit field, as in Explorer and Finder, while a double-click still opens. |
 | **A Finder replacement** | One switch in Settings makes it the system file manager: folders opened from the Dock, the Terminal or other apps, and every *Show in Finder*, land here. Finder tags, the Services menu, AirDrop, Spotlight search inside file contents, package contents and a Recycle Bin that can restore and empty. See [Finder replacement](#power-tools). |
 | **Your language** | The interface is translated into 16 languages (see [Languages](#languages)) and follows the macOS language by default. English is the fallback. |
-| **Power tools** | Dual pane, a background transfer queue with progress, archive browsing, batch rename, folder compare and sync, a drop shelf, workspaces, network shares and user-defined commands. Tabs get a right-click menu (duplicate, paste-to-tab, close), and dropping a file onto a tab sends it to that tab's folder without leaving the current one. |
+| **Power tools** | Dual pane, a background transfer queue with progress, archive browsing, batch rename, folder compare and sync, a drop shelf, workspaces, network shares, SFTP, a command palette and user-defined commands. Tabs shrink to fit, drag into a new order, close with the middle button and get a right-click menu (duplicate, paste-to-tab, close, close others, close to the right), and dropping a file onto a tab sends it to that tab's folder without leaving the current one. |
 
 <div align="center">
 <img src="docs/details.png" width="440" alt="Details view"> <img src="docs/icons-view.png" width="440" alt="Large icons view with thumbnails">
@@ -66,9 +66,21 @@ Everything below is optional. Turn a feature off and the app is still the Explor
 
 **Dual pane** (`Ctrl+U`). Two independent panes, each with its own tabs and history. `Tab` switches, `Ctrl+Shift+U` swaps them, and the overflow menu copies or moves the selection straight to the other pane. Columns drop out as a pane narrows rather than overflowing it.
 
-**Background transfers.** Copies and moves run on a queue with a progress bar in the status bar, a rate and time estimate, and a cancel button. Nothing blocks the window, and a move within one volume is still instant.
+**Background transfers.** Copies and moves run on a queue with a progress bar in the status bar, a rate and time estimate, and pause and cancel buttons; the Dock icon shows the progress too. Nothing blocks the window, and a move within one volume is still instant. Permissions, tags, dates, extended attributes and symbolic links are kept. Files that fail are listed one by one with *Try again*, the rest go through, and a disk without enough room is reported before the first byte.
 
-**Archive browsing.** Double-click a zip or a tarball and walk into it like a folder. Open a file inside and it is extracted to a scratch folder first. Extract the whole thing, or just the selection, from the command bar. Zip, 7z, the tar family (`.tar.gz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`), iso, cab, cpio and lha go through the system's own `bsdtar`. RAR (including multi-volume sets: open `name.part1.rar` and the rest is found beside it; the folder is named `name`, without `.part1`), a lone `.gz`/`.bz2`/`.xz`, ARJ, ACE and StuffIt go through the bundled `unar`/`lsar` helpers; 7z and zip also fall back to them when `bsdtar` cannot read a method. Password-protected archives are not supported.
+**Command palette** (`Ctrl+Shift+P`). Type a few letters of any command, place, recent server or folder and press `Enter`.
+
+**Search.** The box searches the folder and everything below it, showing results as they come. Besides plain words it understands `kind:image,video`, `ext:pdf,docx`, `size:>10mb`, `size:1mb..5mb`, `date:today`, `date:7d`, `date:2026-03`, `created:>2026`, `tag:red`, `content:"text"`, `regex:^IMG_`, wildcards (`*.jpg`), quotes and `-` to exclude. The arrow in the box offers the common filters, and *Save this search* keeps one in the sidebar.
+
+**Preview pane** (`Alt+P`). A live Quick Look preview — pages of a PDF, playing video, scrolling text — in a resizable pane, with dimensions, camera, exposure, duration, codec and the like underneath.
+
+**Permissions.** *Properties > Permissions* shows and changes read, write and run for owner, group and everyone, plus *Hidden* and *Locked*, on one item or on everything inside a folder.
+
+**New.** The *New* menu creates real blank Word, Excel and RTF documents, and anything you put in the *Templates* folder.
+
+**Creating archives.** *Add to archive…* (`Ctrl+Shift+E`) makes zip, 7z or tar (gz, xz, zst) with a choice of compression, and zip with an AES-256 password.
+
+**Archive browsing.** Double-click a zip or a tarball and walk into it like a folder. Open a file inside and it is extracted to a scratch folder first. Extract the whole thing, or just the selection, from the command bar. Zip, 7z, the tar family (`.tar.gz`, `.tar.bz2`, `.tar.xz`, `.tar.zst`), iso, cab, cpio and lha go through the system's own `bsdtar`. RAR (including multi-volume sets: open `name.part1.rar` and the rest is found beside it; the folder is named `name`, without `.part1`), a lone `.gz`/`.bz2`/`.xz`, ARJ, ACE and StuffIt go through the bundled `unar`/`lsar` helpers; 7z and zip also fall back to them when `bsdtar` cannot read a method. Password-protected zip, RAR and 7z archives ask for the password; it is not stored.
 
 **Batch rename** (`Ctrl+Shift+R`). Find and replace, prefix, suffix, numbering, case, extension, with a live preview and clash detection before anything is touched. It lands on the undo stack as one step.
 
@@ -94,7 +106,9 @@ Everything below is optional. Turn a feature off and the app is still the Explor
 
 **Workspaces.** Save the tabs open in each pane, the split and the view mode under a name, and restore them later.
 
-**Network shares** (`Ctrl+K`). Connect to SMB, AFP, NFS, FTP and WebDAV, with recent servers remembered. macOS owns the sign-in, so no password is ever typed into File Explorer. The **Network** page also lists the machines found on the local network — Bonjour announcements plus a pass on the connected subnets — each opening into its shared folders; the Mac itself is never listed, and any computer can be dismissed with right-click > *Don't show on Network*. Opening a sleeping or slow server shows a "waiting for the server" card while the listing runs in the background, so the window keeps responding. SFTP and S3 are not supported, because macOS cannot mount them without a third-party filesystem.
+**Network shares** (`Ctrl+K`). Connect to SMB, AFP, NFS, FTP and WebDAV, with recent servers remembered. macOS owns the sign-in, so no password is ever typed into File Explorer. The **Network** page also lists the machines found on the local network — Bonjour announcements plus a pass on the connected subnets — each opening into its shared folders; the Mac itself is never listed, and any computer can be dismissed with right-click > *Don't show on Network*. Opening a sleeping or slow server shows a "waiting for the server" card while the listing runs in the background, so the window keeps responding.
+
+**SFTP.** Type `sftp://user@host/path` in the address bar or in *Connect to server*. It goes through the `sftp` that ships with macOS, so your keys, agent, Keychain and `~/.ssh/config` aliases work as they do in Terminal and File Explorer never reads them; when ssh needs a password or meets a new server, a small window asks. Browse, open, rename, create folders, delete, and copy both ways with paste, drag and drop or the second pane. There is no Recycle Bin on a server, so deleting is permanent and asks first; transfers are always copies; search covers the folder on screen.
 
 **Finder replacement.** *Settings > Appearance > macOS > Default file manager* makes File Explorer the system file viewer: folders opened from the Dock, the Terminal (`open .`) or any other app land in a tab here, and every app's *Show in Finder* reveals the file here with it selected. Switching it off hands both back to the Finder. Folders dropped on the Dock icon open too. Finder **tags** show as colour dots after the name and are set from right-click > *Tags*, stored exactly as the Finder stores them. The app menu carries the system **Services** menu for the selection (Quick Actions included), the context menu sends files over **AirDrop** and opens bundles with *Show package contents*, and search adds **Spotlight** results — matches inside files, not just in names — on indexed local volumes. In the Recycle Bin, *Restore* puts back whatever File Explorer deleted and *Empty Recycle Bin* clears it.
 
@@ -161,6 +175,7 @@ Every shortcut works with **`Ctrl`** (as on Windows) *and* **`Cmd`** (as Mac mus
 | `Delete` | Recycle Bin |
 | `Shift+Delete` | Delete permanently |
 | `Ctrl+Shift+N` | New folder |
+| `Ctrl+Shift+E` | Add to archive |
 | `Enter` | Open |
 | `Space` | Quick Look preview (`Space`/`Esc` closes) |
 | `Ctrl+Space` | Toggle the item in the selection |
@@ -192,7 +207,8 @@ Every shortcut works with **`Ctrl`** (as on Windows) *and* **`Cmd`** (as Mac mus
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl+Shift+1` to `8` | The eight view modes |
+| `Ctrl+Shift+1` to `9` | The nine view modes |
+| `Ctrl+Shift+P` | Command palette |
 | `Ctrl+Scroll` | Cycle icon sizes |
 | `Ctrl+T` / `Ctrl+W` | New tab, close tab |
 | `Ctrl+Shift+T` | Reopen the last closed tab |
@@ -221,7 +237,7 @@ Every shortcut works with **`Ctrl`** (as on Windows) *and* **`Cmd`** (as Mac mus
 
 The gear at the right end of the command bar, also in the `...` menu, the background right-click menu, and on `Ctrl+,`.
 
-- **Appearance.** System, Light or Dark, **language** (follow the system or pick one; it applies at once), eight accent colours, and toggles for compact view, the three panes, item check boxes, extensions and hidden items.
+- **Appearance.** System, Light or Dark, **language** (follow the system or pick one; it applies at once), eight accent colours, and toggles for compact view, the three panes, item check boxes, extensions and hidden items. *Remember each folder's view* (off: one view everywhere) and *Reopen windows and tabs at startup* are here too.
 - **Shortcuts.** Re-map any command. Click a shortcut, press the keys. If the combination is taken it is moved off the other command and you are told which. Per-command and global reset.
 - **Quick access.** Everything pinned to the sidebar: the six Windows defaults plus **Applications**, the folder macOS keeps its apps in. Unpin any of it, restore what you unpinned, add folders, and drag an entry onto another to change the order (or use *Move up* / *Move down*).
 - **Folder icons.** The folders you have customised, with a reset for each.
@@ -279,10 +295,22 @@ Sources/
   Settings.swift       Re-mappable shortcuts, theme, language, folder icons, pinning
   L10n.swift           Languages, system-language detection, tr() and plural forms
   WindowModel.swift    One or two panes per window
-  Transfers.swift      Background copy and move queue with progress
+  Transfers.swift      Background queue: progress, pause, conflicts, Dock icon
+  TransferRun.swift    The copy engine: clones, merges, metadata, per-item failures
+  FolderViews.swift    The view, sorting and grouping each folder remembers
+  ColumnsView.swift    Miller columns
+  Preview.swift        Live preview pane and media details
+  Permissions.swift    The Permissions tab in Properties
+  Session.swift        Windows and tabs restored at startup
+  MenuBar.swift        The macOS menu bar, built from the command list
+  Search.swift         Search language, live results, saved searches
+  Palette.swift        Command palette
+  NewFiles.swift       New menu, blank documents, templates
+  SFTP.swift           Browsing and transfers over the system's sftp
   Updater.swift        Update check against GitHub Releases and self-update
   MacIntegration.swift Default file viewer, Finder tags, Spotlight, Recycle Bin restore
   Archives.swift       Reading and extracting archives (bsdtar, plus the bundled unar for RAR and lone .gz)
+  ArchiveJobs.swift    Creating archives, passwords, running helper tools
   BatchRename.swift    The rename rule and its dialog
   CompareSync.swift    Folder comparison and one-way sync
   Tools.swift          Select by pattern, checksums, duplicate finder, image conversion
@@ -303,9 +331,10 @@ Sources/
   SettingsDialog.swift Settings and folder-icon dialogs
   ContextMenus.swift   Right-click menus
   ContentView.swift    Root layout, flyout and dialog hosting
-  App.swift            Window setup, key bindings, menu bar
+  App.swift            Window setup, key bindings
   main.swift           The executable's entry point
   SelfTest.swift       End-to-end checks
+  SelfTestMore.swift   More of them: copy engine, search, archives, SFTP
   Demo.swift           The scripted tour behind the README animation
 Resources/
   <code>.lproj/        Localizable.strings per language
@@ -335,7 +364,7 @@ Two decisions worth calling out:
 WINEXP_SELFTEST=1 "build/File Explorer.app/Contents/MacOS/FileExplorer"
 ```
 
-Creates a scratch folder and drives the **real** key handler and file operations through copy, cut, paste, undo, rename (including the second-click rename), delete, restore, navigation, tabs, view modes, type-ahead, sorting, grouping and section folding, search, shortcut re-mapping, pinning and the Quick access order (including the payload of a sidebar drag), folder icons, right-click routing and the safety of archive extraction against crafted entry names. the language layer (every shipped language loads, keeps its placeholders and plural forms) checksums, pattern masks, the duplicate finder and image conversion, and the flat listing, the disk-usage tree and its treemap, and **221 checks** in all. The suite is deterministic: it never depends on the order background transfers land in.
+Creates a scratch folder and drives the **real** key handler and file operations through copy, cut, paste, undo, rename (including the second-click rename), delete, restore, navigation, tabs, view modes, type-ahead, sorting, grouping and section folding, search, shortcut re-mapping, pinning and the Quick access order (including the payload of a sidebar drag), folder icons, right-click routing and the safety of archive extraction against crafted entry names. the language layer (every shipped language loads, keeps its placeholders and plural forms) checksums, pattern masks, the duplicate finder and image conversion, and the flat listing, the disk-usage tree and its treemap, and a throwaway local SSH server for SFTP, password-protected archives, the search language, the copy engine (merges, metadata, cancellation), and **288 checks** in all. The suite is deterministic: it never depends on the order background transfers land in.
 
 The suite runs **locally**, before a commit reaches GitHub:
 
@@ -347,7 +376,7 @@ A pre-push hook runs the same gate on every push to `main` (36 seconds, no queue
 
 GitHub Actions is kept for what it is uniquely good at: checking the **released artifact**. When a release is published, `.github/workflows/release.yml` compiles the source in a clean environment, runs the suite, then downloads the very zip the in-app updater serves and verifies its Developer ID signature, its notarization ticket and its staple, and runs the suite again **on the shipped binary**.
 
-Development helpers: `WINEXP_START=<path>` opens at a folder, `WINEXP_LANG=<code>` forces the interface language, `WINEXP_SNAPSHOT=<file.png>` writes a screenshot of the window, `WINEXP_SIZE=1400x900` opens at a given size, `WINEXP_TEST=menu:context|dialog:settings|dialog:checksums|duplicates|pattern|disk-usage|flat|folder-sizes|dialog:about|dual|dual-home|rename|archive|compare|marquee|drop` opens a particular menu, dialog or layout for inspection, and `WINEXP_DEMO=<dir>` drives the scripted tour that produces the animation at the top of this page.
+Development helpers: `WINEXP_START=<path>` opens at a folder (or an `sftp://` address, with `WINEXP_SSH` for extra ssh options), `WINEXP_LANG=<code>` forces the interface language, `WINEXP_SNAPSHOT=<file.png>` writes a screenshot of the window, `WINEXP_SIZE=1400x900` opens at a given size, `WINEXP_TEST=menu:context|dialog:settings|dialog:checksums|duplicates|pattern|disk-usage|flat|folder-sizes|dialog:about|dual|dual-home|rename|archive|compare|marquee|drop|palette|compress|columns|preview|permissions|light|conflicts|failed|password|menu:search` opens a particular menu, dialog or layout for inspection, and `WINEXP_DEMO=<dir>` drives the scripted tour that produces the animation at the top of this page.
 
 ## Deliberate differences
 
@@ -357,6 +386,8 @@ Development helpers: `WINEXP_START=<path>` opens at a folder, `WINEXP_LANG=<code
 - **Quick access starts with Applications too.** Windows has no `/Applications`; the Mac does, so it is pinned in the sidebar next to the six Windows defaults, with a glyph of its own.
 - **The favourites can be reordered.** The Finder's sidebar list is fixed; here you drag a Quick access entry onto another one, or use *Move up* / *Move down*, and the order is remembered.
 - **"Account disconnected"** reports what is actually on the Mac. It reads *iCloud Drive* or *OneDrive* when either is present, and *Account disconnected* when neither is.
+- **Views are per folder**, as in Windows, but one switch in Settings makes them the same everywhere.
+- **Files on a server are not local files**: no Recycle Bin, no undo and no thumbnails there, and a file opened from a server is a copy — save it and upload it to change the original.
 - Archive browsing is read-only. Dropping files into a zip is not supported.
 - **Undo history is per pane.** Each pane undoes its own operations; Windows keeps one history per window.
 - **A dragged selection carries the item under the pointer.** Windows drags the whole selection.
@@ -366,6 +397,12 @@ Development helpers: `WINEXP_START=<path>` opens at a folder, `WINEXP_LANG=<code
 Developed and maintained by [AlexTech](https://www.alextech.ai/), starting from [gmazaratti/windows-explorer-mac](https://github.com/gmazaratti/windows-explorer-mac). Everything below was added on top of the original 1.0 code base.
 
 **File operations**
+- **New copy engine** on `copyfile(3)`: permissions, tags, dates, extended attributes and links survive, same-named folders merge, a full or unplugged disk is an error message instead of a crash, and a replaced file goes to the Recycle Bin only once its replacement is complete.
+- **Pause and resume**, progress on the Dock icon, a warning before quitting with transfers running.
+- **Failures item by item**, with *Try again* for just those; *Replace only if newer* and *Let me decide for each file* in the conflict dialog.
+- **SFTP** browsing and transfers, through the system's own `sftp`.
+- **Creating archives**: zip, 7z, tar.gz, tar.xz, tar.zst, compression level, AES-256 passwords; protected archives open with their password, and extraction has progress and cancel.
+- **Permissions editor** in Properties; **blank Office documents and templates** in the *New* menu.
 - **Replace or Skip Files** dialog, as in Windows: replace, skip or keep both when the destination already has the names.
 - **Progress dialog** modelled on the Windows 11 copy window: percentage, live speed graph, name, time left and item count.
 - **APFS clones** for same-volume copies: instant at any size, free until modified. exFAT and network mounts fall back to the byte copy.
@@ -400,6 +437,12 @@ Developed and maintained by [AlexTech](https://www.alextech.ai/), starting from 
 - **Services menu**, **AirDrop**, *Show package contents*, **Spotlight** content search, Recycle Bin *Restore* and *Empty Recycle Bin*.
 
 **Navigation and views**
+- **Columns view**, a view remembered per folder, more Details columns (created, tags, permissions…) chosen from the header menu and sized to fit with a double-click.
+- **Search language** with filters, regular expressions and content search, live results and saved searches in the sidebar.
+- **Command palette**, a complete macOS menu bar, windows and tabs reopened at startup.
+- **Preview pane** with live Quick Look and media details; free space in the status bar.
+- **Tabs** shrink, reorder by dragging and close with the middle button; middle-clicking a folder opens it in a new tab.
+- A folder you may not open says so, with a button to the Privacy settings, instead of looking empty.
 - **Keyboard never stuck in a text field**: a click on the listing (or anywhere outside the field) ends editing in the address bar, the search box or an inline rename, as Windows does. Before, the field kept the keyboard, so Space typed into the search instead of opening Quick Look and `Cmd+Backspace` erased text instead of deleting the file.
 - **Address bar right-click**: right-clicking the breadcrumb bar opens a *Copy path* menu that puts the current folder's path on the clipboard.
 - **Nav bar matches Windows 11**: a `⌄` history button between forward and up opens the tab's whole navigation history with the current page checked, and Refresh now sits after the address bar (before the search box) instead of beside the arrows.
@@ -422,6 +465,7 @@ Developed and maintained by [AlexTech](https://www.alextech.ai/), starting from 
 - `Ctrl+Scroll` zooms icons in discrete steps instead of a continuous, jumpy scale.
 
 **Selection and input**
+- **Menus and dialogs work from the keyboard**: arrows, `Enter` and `Esc`; controls carry names for VoiceOver.
 - **Quick Look**: `Space` previews the selected files like in the Finder (`Space` or `Esc` closes, arrows move along the selection); `Ctrl+Space` toggles the selection.
 - `Shift`/`Ctrl`/`Cmd`+click uses the modifiers held **at press time**, so a quick click-and-release no longer collapses a multi-selection.
 - Rubber-band selection no longer swallows clicks on open menus, and picks the right window when two Explorers are open.
@@ -448,7 +492,7 @@ Developed and maintained by [AlexTech](https://www.alextech.ai/), starting from 
 - The interface is translated into 16 languages, with a language picker in Settings, automatic detection of the macOS language and an English fallback.
 
 **Tests**
-- The self-test suite grew from 49 to more than 180 checks, covering grouping, modifier capture at press time, hostile archive names, self-copy refusal and the tab and transfer paths.
+- The self-test suite grew from 49 to 288 checks, covering grouping, modifier capture at press time, hostile archive names, self-copy refusal and the tab and transfer paths.
 
 Ideas and behaviours borrowed from other open-source Mac explorers (MacXplorer, MaXplorer, MacExplorer, explorer-macos) were **reimplemented from scratch**; no code from GPL projects is included.
 

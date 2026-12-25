@@ -29,13 +29,13 @@ enum Demo {
             Step(name: "home", action: { ex.go(to: .home) }, hold: 1.6),
             Step(name: "downloads", action: { ex.go(to: Places.downloads) }, hold: 1.5),
             Step(name: "sort-size", action: {
-                prefs.sortKey = .size; prefs.sortAscending = false; ex.resort()
+                ex.sortKey = .size; ex.sortAscending = false; ex.resort()
             }, hold: 1.2),
             Step(name: "icons", action: {
-                prefs.sortKey = .name; prefs.sortAscending = true; ex.resort()
-                prefs.viewMode = .largeIcons
+                ex.sortKey = .name; ex.sortAscending = true; ex.resort()
+                ex.viewMode = .largeIcons
             }, hold: 1.7),
-            Step(name: "details-view", action: { prefs.viewMode = .details }, hold: 0.9),
+            Step(name: "details-view", action: { ex.viewMode = .details }, hold: 0.9),
             Step(name: "select", action: {
                 if let item = ex.tab.items.first(where: { !$0.isDirectory }) {
                     ex.select(item, extend: false, toggle: false)
@@ -105,7 +105,7 @@ enum Demo {
             try? manifest.joined(separator: "\n")
                 .write(toFile: outputDir + "/manifest.txt", atomically: true, encoding: .utf8)
             // Leave preferences the way we found them.
-            prefs.viewMode = .details
+            ex.viewMode = .details
             prefs.showDetailsPane = false
             prefs.showShelf = false
             Shelf.shared.clear()

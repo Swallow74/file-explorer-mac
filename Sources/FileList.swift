@@ -69,9 +69,12 @@ final class RightClickRouter {
 
 struct RightClickCatcher: NSViewRepresentable {
     let onClick: (CGPoint) -> Void
+    /// The wheel button, when it means something here.
+    var onMiddle: (() -> Void)? = nil
 
     final class View: NSView {
         var onClick: ((CGPoint) -> Void)?
+        var onMiddle: (() -> Void)?
         override var isFlipped: Bool { true }
 
         /// Invisible to hit-testing: the router dispatches to it explicitly.
@@ -94,17 +97,17 @@ struct RightClickCatcher: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> View {
-        let v = View(); v.onClick = onClick; return v
+        let v = View(); updateNSView(v, context: context); return v
     }
-    func updateNSView(_ nsView: View, context: Context) { nsView.onClick = onClick }
+    func updateNSView(_ nsView: View, context: Context) { nsView.onClick = onClick; nsView.onMiddle = onMiddle }
 }
 
 extension View {
     /// Marks this view as a context-menu target. The marker sits behind the
     /// content and is invisible to SwiftUI hit-testing, so taps, drags and
     /// drops keep working exactly as before.
-    func onRightClick(perform: @escaping (CGPoint) -> Void) -> some View {
-        background(RightClickCatcher(onClick: perform).allowsHitTesting(false))
+    func onRightClick(middle: (() -> Void)? = nil, perform: @escaping (CGPoint) -> Void) -> some View {
+        background(RightClickCatcher(onClick: perform, onMiddle: middle).allowsHitTesting(false))
     }
 }
 
@@ -128,13 +131,15 @@ struct FileArea: View {
             } else if ex.tab.items.isEmpty && !ex.waitingOnCurrentTab {
                 EmptyFolderView(ex: ex, menus: menus)
             } else {
-                switch prefs.viewMode {
+                switch ex.viewMode {
                 case .details:
                     DetailsView(ex: ex, menus: menus)
+                case .columns:
+                    ColumnsView(ex: ex, menus: menus)
                 case .list:
                     ListFlowView(ex: ex, menus: menus)
                 case .tiles, .content:
-                    TilesView(ex: ex, menus: menus, mode: prefs.viewMode)
+                    TilesView(ex: ex, menus: menus, mode: ex.viewMode)
                 default:
                     IconGridView(ex: ex, menus: menus)
                 }
@@ -164,7 +169,7 @@ struct FileArea: View {
             }
         }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-            guard let dir = ex.currentDirectory else { return false }
+            guard let dir = ex.transferTarget else { return false }
             dropTargeted = false
             return DropHandler.handle(providers: providers, into: dir, ex: ex, modifiers: NSEvent.modifierFlags)
         }
@@ -278,6 +283,8 @@ struct EmptyFolderView: View {
                 WinDialogButton(title: tr("Open Privacy settings")) {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
                 }
+            }
+            if ex.tab.issue != nil, !ex.tab.searching {
                 WinDialogButton(title: tr("Try again")) { ex.reload() }
             }
         }
@@ -291,6 +298,7 @@ struct EmptyFolderView: View {
         switch ex.tab.issue {
         case .denied: return tr("You don't have permission to open this folder.\nTo browse protected folders, turn on Full Disk Access for File Explorer.")
         case .missing: return tr("This folder is no longer available. It may have been moved, deleted or disconnected.")
+        case .failed(let message): return message
         case nil: return tr("This folder is empty.")
         }
     }
@@ -415,7 +423,11 @@ struct ItemInteraction: ViewModifier {
                               toggle: f.contains(.control) || f.contains(.command))
                 }
             }
-            .onRightClick { p in
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(ex.tab.selection.contains(item.id) ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { ex.open(item) }
+            .accessibilityAction(named: Text(tr("Select"))) { ex.select(item, extend: false, toggle: false) }
+            .onRightClick(middle: acceptsDrop ? { ex.openTab(.folder(item.url)) } : nil) { p in
                 if !ex.tab.selection.contains(item.id) {
                     ex.select(item, extend: false, toggle: false)
                 }
@@ -495,18 +507,15 @@ struct DetailsView: View {
     @ObservedObject var menus: MenuController
     @ObservedObject var prefs = Prefs.shared
 
-    @State private var nameWidth: CGFloat = 300
-    @State private var dateWidth: CGFloat = 150
-    @State private var typeWidth: CGFloat = 140
-    @State private var sizeWidth: CGFloat = 90
+    /// The name column is each pane's own; it stretches with the window.
+    @State private var nameWidth: CGFloat = CGFloat(Prefs.shared.columnWidths["name"] ?? 300)
 
     private var rowHeight: CGFloat { prefs.compactMode ? 24 : 32 }
 
     var body: some View {
         GeometryReader { geo in
-            content(columns: DetailColumns(available: geo.size.width,
-                                           preferredName: nameWidth,
-                                           date: dateWidth, type: typeWidth, size: sizeWidth))
+            content(columns: DetailColumns(available: geo.size.width, preferredName: nameWidth,
+                                           shown: prefs.detailColumns, widths: prefs.columnWidths))
         }
     }
 
@@ -546,21 +555,52 @@ struct DetailsView: View {
 
     private func header(columns: DetailColumns) -> some View {
         HStack(spacing: 0) {
-            ColumnHeader(title: tr("Name"), key: .name, width: $nameWidth,
-                         effective: columns.name, ex: ex, leading: 34)
-            if columns.date != nil {
-                ColumnHeader(title: tr("Date modified"), key: .modified, width: $dateWidth, ex: ex)
-            }
-            if columns.type != nil {
-                ColumnHeader(title: tr("Type"), key: .type, width: $typeWidth, ex: ex)
-            }
-            if columns.size != nil {
-                ColumnHeader(title: tr("Size"), key: .size, width: $sizeWidth, ex: ex, trailing: true)
+            ColumnHeader(title: tr("Name"), key: .name,
+                         width: Binding(get: { nameWidth },
+                                        set: { nameWidth = $0; prefs.columnWidths["name"] = Double($0) }),
+                         effective: columns.name, ex: ex, leading: 34, fit: { fit(nil) })
+            ForEach(columns.others, id: \.column) { c in
+                ColumnHeader(title: c.column.sort.label, key: c.column.sort,
+                             width: Binding(get: { c.width },
+                                            set: { prefs.columnWidths[c.column.rawValue] = Double($0) }),
+                             ex: ex, trailing: c.column == .size, fit: { fit(c.column) })
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 4)
         .frame(height: 28)
+        .contentShape(Rectangle())
+        .onRightClick { p in
+            menus.show(id: "columns", anchor: .zero, entries: columnMenu, width: 230, point: p)
+        }
+    }
+
+    private var columnMenu: [MenuEntry] {
+        var entries = DetailColumn.allCases.map { c in
+            MenuEntry(title: c.sort.label, checked: prefs.detailColumns.contains(c)) {
+                if prefs.detailColumns.remove(c) == nil { prefs.detailColumns.insert(c) }
+            }
+        }
+        entries.append(.sep())
+        entries.append(MenuEntry(title: tr("Size all columns to fit")) {
+            fit(nil); prefs.detailColumns.forEach { fit($0) }
+        })
+        entries.append(MenuEntry(title: tr("Reset columns")) {
+            prefs.detailColumns = Set(DetailColumn.standard); prefs.columnWidths = [:]; nameWidth = 300
+        })
+        return entries
+    }
+
+    /// Widens or narrows a column to its longest text (nil is the name).
+    private func fit(_ column: DetailColumn?) {
+        let font = NSFont.systemFont(ofSize: 12)
+        // The longest strings by length decide; measuring every one of tens of
+        // thousands of rows would freeze the click.
+        let texts = ex.tab.items.map { column?.text($0) ?? $0.displayName }
+            .sorted { $0.count > $1.count }.prefix(50)
+        let widest = texts.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        if let column { prefs.columnWidths[column.rawValue] = Double(max(60, widest + 22)) }
+        else { nameWidth = max(DetailColumns.minimumName, widest + 60); prefs.columnWidths["name"] = Double(nameWidth) }
     }
 }
 
@@ -573,12 +613,12 @@ struct ColumnHeader: View {
     @ObservedObject var ex: Explorer
     var leading: CGFloat = 10
     var trailing: Bool = false
+    var fit: () -> Void = {}
     @State private var hovering = false
     /// Column drags read translation from gesture start, so the width at
     /// grab time must be remembered; adding translation to the live value
     /// each event compounds it.
     @State private var dragBase: CGFloat?
-    @ObservedObject private var prefs = Prefs.shared
 
     var body: some View {
         HStack(spacing: 0) {
@@ -594,8 +634,8 @@ struct ColumnHeader: View {
                 .padding(.leading, trailing ? 6 : leading)
                 .padding(.trailing, trailing ? 10 : 6)
 
-                if prefs.sortKey == key {
-                    Glyph(icon: prefs.sortAscending ? .sortAsc : .sortDesc,
+                if ex.sortKey == key {
+                    Glyph(icon: ex.sortAscending ? .sortAsc : .sortDesc,
                           size: 10, color: Win.accent)
                         .offset(y: -3)
                 }
@@ -605,9 +645,11 @@ struct ColumnHeader: View {
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
             .onTapGesture {
-                if prefs.sortKey == key { prefs.sortAscending.toggle() }
-                else { prefs.sortKey = key; prefs.sortAscending = true }
-                ex.resort()
+                if ex.sortKey == key { ex.sortAscending.toggle() }
+                else { ex.sortKey = key; ex.sortAscending = true }
+            }
+            .accessibleButton(title, selected: ex.sortKey == key) {
+                if ex.sortKey == key { ex.sortAscending.toggle() } else { ex.sortKey = key }
             }
 
             Rectangle()
@@ -616,9 +658,10 @@ struct ColumnHeader: View {
                 .overlay(Rectangle().fill(Win.divider).frame(width: 1))
                 .contentShape(Rectangle())
                 .onHover { NSCursor.resizeLeftRight.set(); if !$0 { NSCursor.arrow.set() } }
+                .onTapGesture(count: 2, perform: fit)
                 .gesture(DragGesture()
                     .onChanged { g in
-                        let base = dragBase ?? width
+                        let base = dragBase ?? effective ?? width
                         dragBase = base
                         width = max(60, base + g.translation.width)
                     }
@@ -627,40 +670,77 @@ struct ColumnHeader: View {
     }
 }
 
+/// A column of the Details view, beside the name. Declared in display order.
+enum DetailColumn: String, CaseIterable {
+    case modified, type, size, created, tags, permissions
+
+    static let standard: [DetailColumn] = [.modified, .type, .size]
+    /// Which ones survive as the pane narrows, most useful first.
+    static let priority: [DetailColumn] = [.modified, .size, .type, .created, .tags, .permissions]
+
+    var sort: SortKey {
+        switch self {
+        case .modified: return .modified
+        case .type: return .type
+        case .size: return .size
+        case .created: return .created
+        case .tags: return .tags
+        case .permissions: return .permissions
+        }
+    }
+
+    var standardWidth: CGFloat {
+        switch self {
+        case .modified, .created: return 150
+        case .type: return 140
+        case .size: return 90
+        case .tags: return 120
+        case .permissions: return 100
+        }
+    }
+
+    func text(_ item: FileItem) -> String {
+        switch self {
+        case .modified: return item.modifiedText
+        case .type: return item.typeName
+        case .size:
+            return item.isDirectory && !item.isPackage && Prefs.shared.folderSizes ? FolderSizes.shared.text(item) : item.sizeText
+        case .created: return item.createdText
+        case .tags: return item.tags.map(Tags.name).joined(separator: ", ")
+        case .permissions: return item.permissionsText
+        }
+    }
+}
+
 /// Which columns the Details view has room for. Columns drop out as the pane
 /// narrows rather than overflowing it, which would shove the whole window
-/// layout sideways. Date survives longest after Name, then Size, then Type.
+/// layout sideways.
 struct DetailColumns: Equatable {
     static let minimumName: CGFloat = 120
     static let padding: CGFloat = 26
 
+    struct Fitted: Equatable { let column: DetailColumn; let width: CGFloat }
+
     var name: CGFloat
-    var date: CGFloat? = nil
-    var type: CGFloat? = nil
-    var size: CGFloat? = nil
+    var others: [Fitted] = []
 
-    init(name: CGFloat) { self.name = name }
-
-    init(available: CGFloat, preferredName: CGFloat,
-         date dateWidth: CGFloat, type typeWidth: CGFloat, size sizeWidth: CGFloat) {
+    init(available: CGFloat, preferredName: CGFloat, shown: Set<DetailColumn>, widths: [String: Double] = [:]) {
         var remaining = available - DetailColumns.padding
-        name = DetailColumns.minimumName
-        if remaining >= DetailColumns.minimumName + dateWidth {
-            date = dateWidth; remaining -= dateWidth
+        var kept: [DetailColumn: CGFloat] = [:]
+        for column in DetailColumn.priority where shown.contains(column) {
+            let width = widths[column.rawValue].map { CGFloat($0) } ?? column.standardWidth
+            guard remaining >= DetailColumns.minimumName + width else { continue }
+            kept[column] = width
+            remaining -= width
         }
-        if remaining >= DetailColumns.minimumName + sizeWidth {
-            size = sizeWidth; remaining -= sizeWidth
-        }
-        if remaining >= DetailColumns.minimumName + typeWidth {
-            type = typeWidth; remaining -= typeWidth
-        }
+        others = DetailColumn.allCases.compactMap { c in kept[c].map { Fitted(column: c, width: $0) } }
         name = max(DetailColumns.minimumName, min(preferredName, remaining))
     }
 
+    func has(_ column: DetailColumn) -> Bool { others.contains { $0.column == column } }
+
     /// Everything the row will actually lay out, padding included.
-    var totalWidth: CGFloat {
-        name + (date ?? 0) + (type ?? 0) + (size ?? 0) + DetailColumns.padding
-    }
+    var totalWidth: CGFloat { name + others.reduce(0) { $0 + $1.width } + DetailColumns.padding }
 }
 
 struct DetailsRow: View {
@@ -709,28 +789,13 @@ struct DetailsRow: View {
             .padding(.leading, 10)
             .frame(width: columns.name, alignment: .leading)
 
-            if let width = columns.date {
-                Text(item.modifiedText)
-                    .font(Win.body(12)).foregroundStyle(Win.textSecondary)
+            ForEach(columns.others, id: \.column) { c in
+                Text(c.column.text(item))
+                    .font(c.column == .permissions ? .system(size: 11, design: .monospaced) : Win.body(12))
+                    .foregroundStyle(Win.textSecondary)
                     .lineLimit(1)
-                    .padding(.leading, 6)
-                    .frame(width: width, alignment: .leading)
-            }
-
-            if let width = columns.type {
-                Text(item.typeName)
-                    .font(Win.body(12)).foregroundStyle(Win.textSecondary)
-                    .lineLimit(1)
-                    .padding(.leading, 6)
-                    .frame(width: width, alignment: .leading)
-            }
-
-            if let width = columns.size {
-                Text(item.isDirectory && !item.isPackage && prefs.folderSizes ? FolderSizes.shared.text(item) : item.sizeText)
-                    .font(Win.body(12)).foregroundStyle(Win.textSecondary)
-                    .lineLimit(1)
-                    .padding(.trailing, 10)
-                    .frame(width: width, alignment: .trailing)
+                    .padding(c.column == .size ? .trailing : .leading, c.column == .size ? 10 : 6)
+                    .frame(width: c.width, alignment: c.column == .size ? .trailing : .leading)
             }
 
             Spacer(minLength: 0)
@@ -773,7 +838,7 @@ struct IconGridView: View {
     @ObservedObject var prefs = Prefs.shared
 
     var body: some View {
-        let cell = prefs.viewMode.cellSize
+        let cell = ex.viewMode.cellSize
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -788,7 +853,7 @@ struct IconGridView: View {
                                       alignment: .leading, spacing: 4) {
                                 ForEach(group.items) { item in
                                     IconCell(ex: ex, menus: menus, item: item, flags: ex.flags(item),
-                                             size: prefs.viewMode.iconSize, cell: cell)
+                                             size: ex.viewMode.iconSize, cell: cell)
                                         .id(item.id)
                                 }
                             }

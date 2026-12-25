@@ -57,7 +57,14 @@ final class MenuController: ObservableObject {
     /// True while any menu is showing: the marquee must not steal clicks that land on it.
     static var anyOpen = false
 
-    @Published var open: Open? { didSet { MenuController.anyOpen = open != nil } }
+    @Published var open: Open? {
+        didSet {
+            MenuController.anyOpen = open != nil
+            guard let open else { MenuKeyboard.shared.end(); return }
+            // Refilled while open (a listing arrived): the ids are new.
+            MenuKeyboard.shared.begin(open.entries) { [weak self] in self?.close() }
+        }
+    }
 
     func show(id: String, anchor: CGRect, entries: [MenuEntry], width: CGFloat = 240,
               iconRow: MenuIconRow? = nil, point: CGPoint? = nil) {
@@ -119,6 +126,10 @@ struct WinButton<Content: View>: View {
                     }
             )
             .modifier(HelpIfPresent(text: tooltip))
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { if enabled { action() } }
+            .ifLet(tooltip) { v, t in v.accessibilityLabel(t) }
             .ifLet(id) { v, i in v.reportFrame(i) }
     }
 
@@ -194,6 +205,7 @@ struct MenuRow: View {
     let onDismiss: () -> Void
     @State private var hovering = false
     @State private var showSub = false
+    @ObservedObject private var keyboard = MenuKeyboard.shared
     @State private var closeTask: DispatchWorkItem?
 
     /// Submenus sit flush against the parent. A gap would drop the hover, and
@@ -253,7 +265,7 @@ struct MenuRow: View {
             .frame(height: 30)
             .background(
                 WinRR(radius: 4)
-                    .fill(hovering && entry.enabled ? Win.subtleHover : .clear)
+                    .fill((hovering || keyboard.cursor == entry.id) && entry.enabled ? Win.subtleHover : .clear)
                     .padding(.horizontal, 4)
             )
             .contentShape(Rectangle())
@@ -271,8 +283,11 @@ struct MenuRow: View {
                     cancelClose(); showSub = true
                 }
             }
+            .accessibleButton(entry.title, enabled: entry.enabled, selected: entry.checked || entry.radio) {
+                if entry.submenu == nil { onDismiss(); entry.action?() } else { showSub = true }
+            }
             .overlay(alignment: .topTrailing) {
-                if let sub = entry.submenu, showSub {
+                if let sub = entry.submenu, showSub || keyboard.opened.contains(entry.id) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(sub) { s in
                             MenuRow(entry: s, parentWidth: MenuRow.submenuWidth,
@@ -295,6 +310,52 @@ struct MenuRow: View {
     }
 }
 
+// MARK: - Menu keyboard
+
+/// Arrow keys, Enter and Escape in an open flyout menu.
+final class MenuKeyboard: ObservableObject {
+    static let shared = MenuKeyboard()
+    @Published fileprivate(set) var cursor: UUID?
+    /// Submenus opened from the keyboard.
+    @Published fileprivate(set) var opened: Set<UUID> = []
+    /// The levels on screen, the menu itself first.
+    private var levels: [[MenuEntry]] = []
+    private var parents: [UUID] = []
+    private var dismiss: () -> Void = {}
+
+    func begin(_ entries: [MenuEntry], dismiss: @escaping () -> Void) {
+        levels = [entries]; parents = []; cursor = nil; opened = []
+        self.dismiss = dismiss
+    }
+    func end() { levels = []; parents = []; cursor = nil; opened = [] }
+
+    func handle(_ code: UInt16) -> Bool {
+        guard let level = levels.last else { return false }
+        let choices = level.filter { !$0.separator && !$0.header && $0.enabled }
+        let at = choices.firstIndex { $0.id == cursor }
+        switch code {
+        case 125 where !choices.isEmpty: cursor = choices[at.map { ($0 + 1) % choices.count } ?? 0].id
+        case 126 where !choices.isEmpty: cursor = choices[at.map { ($0 - 1 + choices.count) % choices.count } ?? choices.count - 1].id
+        case 124, 36, 76, 49:
+            guard let at else { return true }
+            if let sub = choices[at].submenu {
+                opened.insert(choices[at].id); parents.append(choices[at].id); levels.append(sub)
+                cursor = sub.first { !$0.separator && !$0.header && $0.enabled }?.id
+            } else if code != 124 {
+                let run = choices[at].action
+                dismiss()
+                run?()
+            }
+        case 123:
+            guard let parent = parents.popLast() else { return true }
+            levels.removeLast(); opened.remove(parent); cursor = parent
+        case 53: dismiss()
+        default: return false
+        }
+        return true
+    }
+}
+
 // MARK: - AppKit-backed text field
 //
 // Used for the address bar and inline rename: needs precise first-responder
@@ -313,8 +374,20 @@ struct WinField: NSViewRepresentable {
     /// address bar abandons the typed path instead (onCancel).
     var commitOnBlur: Bool = false
 
+    /// Takes the keyboard once it is in the window: opened from the menu bar,
+    /// it gets there later than the next turn of the run loop.
+    final class Field: NSTextField {
+        var onWindow: (() -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil, let claim = onWindow else { return }
+            onWindow = nil
+            DispatchQueue.main.async(execute: claim)
+        }
+    }
+
     func makeNSView(context: Context) -> NSTextField {
-        let f = NSTextField()
+        let f = Field()
         f.delegate = context.coordinator
         f.isBordered = false
         f.drawsBackground = false
@@ -327,7 +400,8 @@ struct WinField: NSViewRepresentable {
         f.cell?.isScrollable = true
         f.stringValue = text
         f.textColor = NSColor(Win.text)
-        DispatchQueue.main.async {
+        f.onWindow = { [weak f] in
+            guard let f else { return }
             f.window?.makeFirstResponder(f)
             if let editor = f.currentEditor() {
                 if selectStem {

@@ -193,9 +193,9 @@ enum SelfTest {
 
         // View modes. Shift+digit reports "#" not "3", so these match on key code.
         sendCode(ex, KeyChord.digitCodes[3]!, ctrl: true, shift: true)
-        check("Ctrl+Shift+3 selects medium icons", Prefs.shared.viewMode == .mediumIcons)
+        check("Ctrl+Shift+3 selects medium icons", ex.viewMode == .mediumIcons)
         sendCode(ex, KeyChord.digitCodes[6]!, ctrl: true, shift: true)
-        check("Ctrl+Shift+6 selects details", Prefs.shared.viewMode == .details)
+        check("Ctrl+Shift+6 selects details", ex.viewMode == .details)
 
         // Re-mappable shortcuts
         let settings = Settings.shared
@@ -308,8 +308,8 @@ enum SelfTest {
               ex.selectedItems.first?.name.lowercased().hasPrefix("b") == true)
 
         // Sorting
-        Prefs.shared.sortKey = .size
-        Prefs.shared.sortAscending = false
+        ex.sortKey = .size
+        ex.sortAscending = false
         ex.resort()
         check("sorting keeps folders first", ex.tab.items.first?.isDirectory == true)
         func mk(_ n: String, _ dir: Bool, _ t: Double) -> FileItem {
@@ -322,8 +322,8 @@ enum SelfTest {
               Loader.sort([fb, fa], by: .modified, ascending: true).first?.name == "file")
 
         // Cut = move
-        Prefs.shared.sortKey = .name
-        Prefs.shared.sortAscending = true
+        ex.sortKey = .name
+        ex.sortAscending = true
         ex.resort()
         if let beta = ex.tab.items.first(where: { $0.name == "beta.txt" }) {
             ex.select(beta, extend: false, toggle: false)
@@ -363,6 +363,13 @@ enum SelfTest {
         checkRenameSafety(root: root)
         checkEngine(root: root)
         checkDialogKeys(ex: ex, root: root)
+        checkSearchSyntax(root: root)
+        checkArchiveJobs(root: root)
+        checkFolderViews(ex: ex, root: root)
+        checkCommands(ex: ex)
+        checkTabs(root: root)
+        checkNewFiles(root: root)
+        checkSFTP(root: root)
 
         // Search runs on a background queue, so assert once it has landed.
         ex.go(to: root)
@@ -386,7 +393,7 @@ enum SelfTest {
                 ex.go(to: root)
                 let tail = {
                     checkCustomCommand(ex: ex, root: root) {
-                        checkTransfers(root: root, sub: sub) { finish() }
+                        checkTransfers(root: root, sub: sub) { checkSession(root: root) { finish() } }
                     }
                 }
                 if let item = ex.tab.items.first(where: { $0.name == "gamma.txt" }) {
@@ -570,7 +577,7 @@ enum SelfTest {
         var recentFit = true
         for width in stride(from: 140.0, through: 1600.0, by: 20.0) {
             let details = DetailColumns(available: CGFloat(width), preferredName: 300,
-                                        date: 150, type: 140, size: 90)
+                                        shown: Set(DetailColumn.allCases))
             if details.totalWidth > CGFloat(width) + 0.5, width >= 200 { detailsFit = false }
             let recent = RecentColumns(available: CGFloat(width))
             if recent.totalWidth > CGFloat(width) + 0.5, width >= 280 { recentFit = false }
@@ -579,12 +586,12 @@ enum SelfTest {
         check("the Recent list always fits the pane it is drawn in", recentFit)
 
         let narrow = DetailColumns(available: 300, preferredName: 300,
-                                   date: 150, type: 140, size: 90)
-        check("a narrow pane keeps Name and Date", narrow.date != nil && narrow.type == nil)
+                                   shown: Set(DetailColumn.standard))
+        check("a narrow pane keeps Name and Date", narrow.has(.modified) && !narrow.has(.type))
         let wide = DetailColumns(available: 1200, preferredName: 300,
-                                 date: 150, type: 140, size: 90)
+                                 shown: Set(DetailColumn.standard))
         check("a wide pane shows every column",
-              wide.date != nil && wide.type != nil && wide.size != nil && wide.name == 300)
+              wide.others.map(\.column) == DetailColumn.standard && wide.name == 300)
     }
 
     /// The band selects what it crosses, leaves items alone when it starts on
@@ -830,14 +837,11 @@ enum SelfTest {
         for n in ["alpha.txt", "gamma.txt"] {
             fm.createFile(atPath: dir.appendingPathComponent(n).path, contents: Data("x".utf8))
         }
-        let prefs = Prefs.shared
-        let oldMode = prefs.groupBy
-        let oldView = prefs.viewMode
-        prefs.viewMode = .details
         ex.go(to: dir)
+        ex.viewMode = .details
         check("navigating in the main pane does not expand the sidebar tree",
               ex.navExpanded == ["thispc"])
-        prefs.groupBy = "Name"
+        ex.groupBy = "Name"
         let titles = ex.displayGroups.map(\.title)
         check("grouping by name buckets A, G and the folder",
               titles.contains("A") && titles.contains("G") && titles.contains("S"))
@@ -849,11 +853,10 @@ enum SelfTest {
         ex.toggleGroup("G")
         check("reopening a group shows the item again",
               ex.visibleItems.contains { $0.name == "gamma.txt" })
-        prefs.groupBy = "Size"
+        ex.groupBy = "Size"
         check("folders group under Unspecified by size",
               ex.displayGroups.contains { $0.title == "Unspecified" && !$0.items.isEmpty })
-        prefs.groupBy = oldMode
-        prefs.viewMode = oldView
+        ex.groupBy = "(None)"
         check("the date buckets follow Windows' labels",
               Grouping.dateLabel(Date()) == "Today"
               && Grouping.dateLabel(Date().addingTimeInterval(-86_400)) == "Yesterday"
@@ -1037,9 +1040,9 @@ enum SelfTest {
         _ = Keys.handle(e, ex: ex, editingText: false)
     }
 
-    static func check(_ name: String, _ condition: Bool) {
+    static func check(_ name: String, _ condition: Bool, _ detail: String = "") {
         if condition { passed += 1; print("  PASS  \(name)") }
-        else { failed += 1; print("  FAIL  \(name)") }
+        else { failed += 1; print("  FAIL  \(name) \(detail)") }
     }
 
     /// Every shipped language loads, keeps its placeholders and pluralises.

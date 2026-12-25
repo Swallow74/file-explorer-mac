@@ -181,6 +181,12 @@ struct SettingsDialog: View {
             SettingsRow(title: tr("Navigation pane")) { WinToggle(isOn: $prefs.showNavPane) }
             SettingsRow(title: tr("Details pane")) { WinToggle(isOn: $prefs.showDetailsPane) }
             SettingsRow(title: tr("Preview pane")) { WinToggle(isOn: $prefs.showPreviewPane) }
+            SettingsRow(title: tr("Remember each folder's view"),
+                        subtitle: tr("Off, every folder shows the same view and sort order")) {
+                WinToggle(isOn: Binding(get: { prefs.rememberViews },
+                                        set: { on in if !on { FolderViews.applyToAll(ex.layout) }; prefs.rememberViews = on }))
+            }
+            SettingsRow(title: tr("Reopen windows and tabs at startup")) { WinToggle(isOn: $prefs.restoreSession) }
             SettingsRow(title: tr("Item check boxes")) { WinToggle(isOn: $prefs.itemCheckBoxes) }
             SettingsRow(title: tr("File name extensions")) { WinToggle(isOn: $prefs.showExtensions) }
             SettingsRow(title: tr("Hidden items")) {

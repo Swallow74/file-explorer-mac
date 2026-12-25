@@ -45,7 +45,7 @@ enum Workspaces {
                          rightActive: model.right?.active ?? 0,
                          dual: model.dual,
                          splitRatio: Double(model.splitRatio),
-                         viewMode: Prefs.shared.viewMode.rawValue)
+                         viewMode: model.left.viewMode.rawValue)
     }
 
     private static func esc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s }
@@ -80,13 +80,14 @@ enum Workspaces {
                 else { return .home }  // the archive is gone: open Home, not a ghost tab
                 return .archive(URL(fileURLWithPath: zipPath), unesc(String(rest[rest.index(after: sep)...])))
             }
+            if let server = SFTP.location(from: path) { return server }
             return .folder(URL(fileURLWithPath: path))
         }
     }
 
     static func restore(_ workspace: Workspace, into model: WindowModel) {
-        if let mode = ViewMode(rawValue: workspace.viewMode) { Prefs.shared.viewMode = mode }
         model.applyWorkspace(workspace)
+        if let mode = ViewMode(rawValue: workspace.viewMode) { model.left.viewMode = mode }
     }
 }
 

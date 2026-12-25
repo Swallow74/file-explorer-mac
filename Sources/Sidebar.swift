@@ -62,6 +62,7 @@ struct NavNode: Identifiable {
     let expandable: Bool
     let pinned: Bool
     let spacerAbove: Bool
+    var search: SavedSearch? = nil
 }
 
 /// The navigation pane re-evaluates on every selection or hover change; reading
@@ -244,6 +245,11 @@ struct NavPane: View {
                 }
             }
         }
+        for (i, search) in SavedSearch.all.enumerated() {
+            out.append(NavNode(id: "search:" + search.id, title: search.query, icon: .search, accent: .neutral,
+                               location: nil, url: nil, level: 0, expandable: false, pinned: false,
+                               spacerAbove: i == 0, search: search))
+        }
         return out
     }
 }
@@ -319,8 +325,9 @@ struct NavRow: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture {
-            if let loc = node.location { ex.go(to: loc) }
+            open()
         }
+        .accessibleButton(node.title, selected: selected, action: open)
         .modifier(QuickAccessDrag(path: node.pinned ? node.url?.path : nil))
         .onDrop(of: [.fileURL, .quickAccess], isTargeted: node.url != nil ? $dropTargeted : nil) { providers in
             // A Quick access entry dropped on another one takes its place.
@@ -335,13 +342,21 @@ struct NavRow: View {
             dropTargeted = false
             return DropHandler.handle(providers: providers, into: dest, ex: ex, modifiers: NSEvent.modifierFlags)
         }
-        .onRightClick { p in
+        .onRightClick(middle: { if let loc = node.location { ex.openTab(loc) } }) { p in
             menus.show(id: "nav-\(node.id)", anchor: .zero, entries: menuEntries(), width: 250, point: p)
         }
     }
 
+    private func open() {
+        if let search = node.search { ex.run(search) } else if let loc = node.location { ex.go(to: loc) }
+    }
+
     private func menuEntries() -> [MenuEntry] {
         var entries: [MenuEntry] = []
+        if let search = node.search {
+            return [MenuEntry(title: tr("Open"), icon: .openWith) { ex.run(search) },
+                    MenuEntry(title: tr("Remove"), icon: .delete) { SavedSearch.all.removeAll { $0 == search } }]
+        }
         if let loc = node.location {
             entries.append(MenuEntry(title: tr("Open"), icon: .openWith) { ex.go(to: loc) })
             entries.append(MenuEntry(title: tr("Open in new tab"), icon: .plus) { ex.go(to: loc, newTab: true) })

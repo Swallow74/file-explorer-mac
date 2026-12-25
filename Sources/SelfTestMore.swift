@@ -152,4 +152,247 @@ extension SelfTest {
         ex.up()
         check("going up leaves the folder we came from selected", ex.selectedItems.map(\.name) == ["subfolder"])
     }
+
+    static func checkSearchSyntax(root: URL) {
+        let now = Date()
+        func file(_ name: String, _ size: Int64 = 0, _ date: Date = Date(), tags: [String] = []) -> FileItem {
+            FileItem(url: URL(fileURLWithPath: "/x/" + name), name: name, isDirectory: false, isPackage: false, isHidden: false,
+                     isSymlink: false, size: size, modified: date, created: date, ext: (name as NSString).pathExtension, tags: tags)
+        }
+        func hit(_ q: String, _ f: FileItem) -> Bool { SearchQuery(q, now: now).matches(f) }
+        let photo = file("Vacanza Città 01.jpg", 5 << 20, now.addingTimeInterval(-60), tags: ["Red\n6"])
+        check("search words are all required, accents and case aside",
+              hit("citta vacanza", photo) && !hit("vacanza roma", photo) && hit("\"vacanza città\"", photo) && !hit("\"citta vacanza\"", photo))
+        check("search filters narrow by kind, extension, size, tag and mask",
+              hit("kind:image", photo) && !hit("kind:video", photo) && hit("ext:png,jpg", photo) && hit("size:>1mb", photo)
+              && !hit("size:<1mb", photo) && hit("size:1mb..10mb", photo) && hit("tag:red", photo) && hit("*.jpg", photo) && !hit("*.png", photo))
+        check("search filters exclude with a dash and take expressions",
+              !hit("-vacanza", photo) && hit("-roma", photo) && hit("regex:\\d{2}\\.jpg$", photo) && !hit("regex:^\\d", photo))
+        let old = file("a.txt", 1, Calendar.current.date(from: DateComponents(year: 2024, month: 3, day: 15, hour: 12))!)
+        check("search dates take days, months, years and ranges",
+              hit("date:2024", old) && hit("date:2024-03", old) && hit("date:2024-03-15", old) && !hit("date:2024-04", old)
+              && hit("date:<2025", old) && !hit("date:>2024", old) && hit("date:2023..2024-06", old) && !hit("date:7d", old) && hit("date:7d", photo))
+        check("a filter still being typed narrows nothing", hit("size:", old) && SearchQuery("size:").isEmpty)
+        let note = root.appendingPathComponent("search-inside.txt")
+        write("la parola Segreta è qui", note)
+        defer { try? FileManager.default.removeItem(at: note) }
+        if let item = Loader.item(at: note) {
+            check("content: reads inside files", SearchQuery("content:segreta").foundInside(item) && !SearchQuery("content:assente").foundInside(item))
+        }
+    }
+
+    static func checkArchiveJobs(root: URL) {
+        let fm = FileManager.default, base = root.appendingPathComponent("archives")
+        defer { try? fm.removeItem(at: base) }
+        let folder = base.appendingPathComponent("-odd è")
+        write("uno", folder.appendingPathComponent("a.txt")); write("due", folder.appendingPathComponent("sub/b.txt"))
+        for format in ArchiveFormat.allCases {
+            let target = base.appendingPathComponent("t." + format.ext), out = base.appendingPathComponent("out-" + format.rawValue)
+            do {
+                try Archives.create([folder], at: target, format: format, level: .best)
+                try Archives.unpack(target, entries: [], to: out)
+            } catch { check("a \(format.rawValue) archive round-trips: \(error.localizedDescription)", false); continue }
+            check("a \(format.rawValue) archive round-trips", read(out.appendingPathComponent("-odd è/sub/b.txt")) == "due")
+        }
+        check("accented names list correctly", Archives.children(of: base.appendingPathComponent("t.zip"), at: "").map(\.name) == ["-odd è"])
+        let locked = base.appendingPathComponent("locked.zip")
+        try? Archives.create([folder], at: locked, format: .zip, password: "pàss")
+        var asked = false
+        do { try Archives.unpack(locked, entries: [], to: base.appendingPathComponent("no")) }
+        catch ArchiveError.passwordNeeded { asked = true } catch {}
+        check("a protected archive asks for its password", asked)
+        asked = false
+        do { try Archives.unpack(locked, entries: [], to: base.appendingPathComponent("no2"), password: "wrong") }
+        catch ArchiveError.passwordNeeded { asked = true } catch {}
+        check("and asks again when it is wrong", asked)
+        try? Archives.unpack(locked, entries: [], to: base.appendingPathComponent("yes"), password: "pàss")
+        check("and opens with the right one", read(base.appendingPathComponent("yes/-odd è/a.txt")) == "uno")
+    }
+
+    static func checkFolderViews(ex: Explorer, root: URL) {
+        let standard = ViewLayout.standard, sub = root.appendingPathComponent("subfolder")
+        let remembered = Prefs.shared.rememberViews
+        defer { Prefs.shared.rememberViews = remembered }
+        Prefs.shared.rememberViews = true
+        ex.go(to: root); ex.viewMode = .largeIcons; ex.sortKey = .size
+        ex.go(to: sub)
+        check("another folder keeps the standard view", ex.layout == standard)
+        ex.go(to: root)
+        check("a folder remembers its own view", ex.viewMode == .largeIcons && ex.sortKey == .size)
+        FolderViews.applyToAll(ex.layout)
+        ex.go(to: sub)
+        check("a view can be applied to every folder", ex.viewMode == .largeIcons)
+        FolderViews.applyToAll(standard)
+        ex.go(to: root)
+        check("and taken back", ex.layout == standard)
+        check("columns start from the volume or the home folder",
+              ColumnsView.ancestors(of: URL(fileURLWithPath: "/usr/local/bin")).map(\.path) == ["/", "/usr", "/usr/local"]
+              && ColumnsView.ancestors(of: URL(fileURLWithPath: "/Volumes/Disk/a")).map(\.path) == ["/Volumes/Disk"]
+              && ColumnsView.ancestors(of: Places.downloads).map(\.path) == [Places.home.path])
+    }
+
+    static func checkCommands(ex: Explorer) {
+        let menus = [MenuBar.file, MenuBar.edit, MenuBar.view, MenuBar.go, MenuBar.tools, MenuBar.window].flatMap { $0 }.compactMap { $0 }
+        check("every command is in the menu bar exactly once",
+              menus.count == Set(menus).count && Set(menus).union(MenuBar.standard) == Set(Command.allCases))
+        let titles = NSApp.mainMenu?.items.map { $0.submenu?.title ?? "" } ?? []
+        check("the menu bar has its eight menus", titles.count == 8, "\(titles)")
+        var chords: [KeyChord: Command] = [:], clash = ""
+        for c in Command.allCases { for k in c.defaultChords { if let o = chords[k] { clash += "\(o)/\(c) " }; chords[k] = c } }
+        check("no two commands share a default shortcut", clash.isEmpty, clash)
+        check("the palette ranks a phrase above scattered letters",
+              (Palette.score("new f", "New folder") ?? 0) > (Palette.score("new f", "Renew a fine") ?? 0) && Palette.score("zq", "New folder") == nil
+              && Palette.score("nf", "New folder") != nil)
+        let menu = MenuController()
+        var ran = ""
+        menu.show(id: "t", anchor: .zero, entries: [.head("h"), MenuEntry(title: "a", enabled: false) { ran = "a" },
+            MenuEntry(title: "b", submenu: [MenuEntry(title: "c") { ran = "c" }]), MenuEntry(title: "d") { ran = "d" }])
+        for code: UInt16 in [125, 124, 36] { _ = MenuKeyboard.shared.handle(code) }
+        check("a menu works from the keyboard, submenus included", ran == "c" && menu.open == nil && !MenuKeyboard.shared.handle(125))
+    }
+
+    static func checkTabs(root: URL) {
+        let ex = Explorer()
+        ex.go(to: root)
+        for name in ["one", "two", "three"] { ex.openTab(.folder(root.appendingPathComponent(name))) }
+        let ids = ex.tabs.map(\.id)
+        ex.moveTab(from: 3, to: 1)
+        check("a dragged tab moves and stays the active one", ex.tabs.map(\.id) == [ids[0], ids[3], ids[1], ids[2]] && ex.tab.id == ids[3])
+        ex.closeOtherTabs(than: 1, rightOnly: true)
+        check("closing tabs to the right keeps the others", ex.tabs.map(\.id) == [ids[0], ids[3]])
+        ex.closeOtherTabs(than: 1)
+        ex.reopenClosedTab()
+        check("closing the others can be taken back", ex.tabs.map(\.id) == [ids[3], ids[0]])
+    }
+
+    static func checkSession(root: URL, then done: @escaping () -> Void) {
+        let app = AppState.shared, before = app.open.count
+        // A window knows its model only once SwiftUI has laid it out.
+        func soon(_ next: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: next) }
+        func finish() {
+            for w in app.open.dropFirst(before) { w.window.close() }
+            SFTP.extraOptions = []
+            done()
+        }
+        SFTP.extraOptions = ["-o", "ProxyCommand=/usr/bin/false"]   // nothing leaves this Mac
+        let window = app.openNewWindow(at: .folder(root))
+        soon {
+            guard let model = app.model(for: window) else { check("a window opens", false); finish(); return }
+            model.left.openTab(.folder(root.appendingPathComponent("subfolder")))
+            model.left.openTab(.sftp("me@host:22", "/srv"))
+            window.setFrame(NSRect(x: 60, y: 60, width: 1010, height: 640), display: false)
+            let size = window.frame.size, tabs = model.left.tabs.map(\.location), data = Session.snapshot()
+            window.close()
+            let reopened = data.map(Session.reopen) ?? false
+            soon {
+                let back = app.open.first { $0.model.left.tabs.map(\.location) == tabs }
+                check("windows come back with their tabs and size", reopened && back?.window.frame.size == size,
+                      "\(app.open.map { $0.model.left.tabs.map(\.location) })")
+                check("a damaged session is ignored", !Session.reopen(Data("{".utf8)))
+                finish()
+            }
+        }
+    }
+
+    static func checkNewFiles(root: URL) {
+        for (ext, part) in [("docx", "word/document.xml"), ("xlsx", "xl/worksheets/sheet1.xml")] {
+            let url = root.appendingPathComponent("blank." + ext)
+            try? NewFiles.blank(ext).write(to: url)
+            defer { try? FileManager.default.removeItem(at: url) }
+            let names = Subprocess.run(["/usr/bin/bsdtar", "-tf", url.path]).output
+            check("a new \(ext) is a real document", names.contains(part) && names.contains("[Content_Types].xml"))
+        }
+        let rtf = try? NSAttributedString(data: NewFiles.blank("rtf"), options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil)
+        check("a new rtf is a real document", rtf != nil)
+
+        let dir = root.appendingPathComponent("rights"), file = dir.appendingPathComponent("s/f.txt")
+        write("x", file); chmod(file.path, 0o644)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let refused = Permissions.apply(0o750, inside: dir)
+        check("rights applied inside a folder do not make documents executable",
+              refused == 0 && Loader.fileMode(file) & 0o777 == 0o640 && Loader.fileMode(file.deletingLastPathComponent()) & 0o777 == 0o750)
+    }
+
+    /// SFTP against a real server: the system's sshd, on a local port, with keys
+    /// made on the spot. The user's own ssh setup is left out of it entirely.
+    static func checkSFTP(root: URL) {
+        check("server addresses are read, and options in disguise refused",
+              SFTP.location(from: "sftp://me@host.example:2222/srv/a b".replacingOccurrences(of: " ", with: "%20")) == .sftp("me@host.example:2222", "/srv/a b")
+              && SFTP.location(from: "sftp://host") == .sftp("host", "")
+              && SFTP.destination("-oProxyCommand=x") == nil && SFTP.destination("a@-x") == nil
+              && SFTP.location(from: "smb://host/x") == nil)
+        check("a name that could end the command is refused", (try? SFTP.quote("a\n!touch x")) == nil)
+        let now = ISO8601DateFormatter().date(from: "2026-03-10T12:00:00Z")!
+        check("a listing date without the year is the last one that happened",
+              Calendar.current.component(.year, from: Listing.date("Dec 25 18:41", now: now)) == 2025
+              && Calendar.current.component(.year, from: Listing.date("Mar  9 08:00", now: now)) == 2026)
+
+        let fm = FileManager.default
+        let base = root.resolvingSymlinksInPath().appendingPathComponent("sftp"), far = base.appendingPathComponent("far"), near = base.appendingPathComponent("near")
+        write("remote", far.appendingPathComponent("st*r [1]/x*.txt")); write("no", far.appendingPathComponent("st*r [1]/xy.txt"))
+        write("quoted", far.appendingPathComponent("we\"ird\\è.txt")); write("other", far.appendingPathComponent("other.txt"))
+        write("local", near.appendingPathComponent("up/sub/new.txt")); write("mine", near.appendingPathComponent("other.txt"))
+        defer { try? fm.removeItem(at: base) }
+        for key in ["host", "user"] { shell("/usr/bin/ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", base.appendingPathComponent(key).path) }
+        let port = 20_000 + Int(getpid()) % 20_000
+        write("""
+        Port \(port)
+        ListenAddress 127.0.0.1
+        HostKey "\(base.path)/host"
+        AuthorizedKeysFile "\(base.path)/user.pub"
+        PidFile "\(base.path)/pid"
+        UsePAM no
+        StrictModes no
+        PasswordAuthentication no
+        Subsystem sftp internal-sftp
+        """, base.appendingPathComponent("config"))
+        shell("/usr/sbin/sshd", "-f", base.path + "/config", "-E", base.path + "/log")
+        for _ in 0..<30 where !fm.fileExists(atPath: base.path + "/pid") { usleep(100_000) }
+        guard let pid = read(base.appendingPathComponent("pid")).flatMap({ pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }) else {
+            check("a local ssh server starts for the test", false, read(base.appendingPathComponent("log")) ?? "")
+            return
+        }
+        SFTP.extraOptions = ["-F", "/dev/null", "-i", base.path + "/user", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
+                             "-o", "UserKnownHostsFile=\"\(base.path)/known\"", "-o", "StrictHostKeyChecking=accept-new"]
+        defer { SFTP.disconnectAll(); SFTP.extraOptions = []; kill(pid, SIGTERM) }
+        let server = "127.0.0.1:\(port)", idle = TransferContext(isCancelled: { false }, progress: { _, _, _ in })
+        func names(_ url: URL) -> [String] { ((try? fm.contentsOfDirectory(atPath: url.path)) ?? []).sorted() }
+        do {
+            let items = try SFTP.list(server, far.path, showHidden: false).items
+            let odd = items.first { $0.name.hasPrefix("we") }
+            check("a server folder lists with sizes, dates and odd names",
+                  items.count == 3 && odd?.name == "we\"ird\\è.txt" && odd?.size == 6 && abs(odd?.modified.timeIntervalSinceNow ?? 999) < 120
+                  && items.contains { $0.name == "st*r [1]" && $0.isDirectory }, "\(items.map(\.name))")
+
+            write("old", near.appendingPathComponent("got/other.txt"))
+            let into = near.appendingPathComponent("got")
+            _ = try SFTP.download(items.map(\.url), to: into, conflict: .rename, decisions: [:], context: idle)
+            check("a download keeps names and never overwrites unasked",
+                  names(into).count == 4 && read(into.appendingPathComponent("other.txt")) == "old"
+                  && read(into.appendingPathComponent("st*r [1]/x*.txt")) == "remote" && read(into.appendingPathComponent("we\"ird\\è.txt")) == "quoted",
+                  "\(names(into))")
+
+            let missing = try? SFTP.download([SFTP.url(server, far.path + "/nope"), SFTP.url(server, far.path + "/other.txt")],
+                                             to: near.appendingPathComponent("half"), conflict: .rename, decisions: [:], context: idle)
+            check("a file that cannot be fetched is reported, the others still arrive",
+                  missing == nil && names(near.appendingPathComponent("half")) == ["other.txt"])
+
+            let sources = ["up", "other.txt"].map(near.appendingPathComponent)
+            try SFTP.upload(sources, to: server, far.path, conflict: .rename, decisions: [:], context: idle)
+            check("an upload sends folders and never overwrites unasked",
+                  read(far.appendingPathComponent("up/sub/new.txt")) == "local" && read(far.appendingPathComponent("other.txt")) == "other"
+                  && read(far.appendingPathComponent("other (2).txt")) == "mine", "\(names(far))")
+            write("again", near.appendingPathComponent("up/sub/new.txt"))
+            try SFTP.upload(sources, to: server, far.path, conflict: .replace, decisions: [sources[1].path: .skip], context: idle)
+            check("uploading again merges, following each choice",
+                  read(far.appendingPathComponent("up/sub/new.txt")) == "again" && read(far.appendingPathComponent("other.txt")) == "other")
+
+            shell("/bin/ln", "-s", near.path, far.path + "/up/link")
+            let gone = try SFTP.list(server, far.path, showHidden: true).items.filter { ["up", "st*r [1]"].contains($0.name) }
+            try SFTP.delete(server, gone)
+            check("deleting on a server empties folders and leaves link targets alone",
+                  names(far) == ["other (2).txt", "other.txt", "we\"ird\\è.txt"] && fm.fileExists(atPath: sources[0].path), "\(names(far))")
+        } catch { check("a local ssh server answers", false, error.localizedDescription) }
+        check("a folder that is not there is an error, not an empty one", (try? SFTP.list(server, far.path + "/nope", showHidden: true)) == nil)
+    }
 }

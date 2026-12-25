@@ -11,7 +11,7 @@ struct ServerBookmark: Codable, Identifiable, Hashable {
 }
 
 enum RemoteServers {
-    static let schemes = ["smb", "afp", "nfs", "ftp", "https", "http"]
+    static let schemes = ["sftp", "smb", "afp", "nfs", "ftp", "https", "http"]
 
     static var recent: [ServerBookmark] {
         get {
@@ -207,6 +207,12 @@ struct ConnectServerDialog: View {
     }
 
     private func connect() {
+        if let server = SFTP.location(from: address) {
+            RemoteServers.remember(address)
+            onClose()
+            AppState.shared.active?.go(to: server)
+            return
+        }
         connecting = true
         note = tr("Waiting for macOS to mount the share.")
         RemoteServers.connect(address) { mounted in

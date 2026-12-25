@@ -7,16 +7,17 @@ enum ContextMenus {
     static func iconRow(_ ex: Explorer) -> MenuIconRow {
         let hasSel = !ex.tab.selection.isEmpty
         return MenuIconRow(items: [
-            (.cut,    tr("Cut"),    hasSel, { ex.cutSelection() }),
+            (.cut,    tr("Cut"),    hasSel && ex.remote == nil, { ex.cutSelection() }),
             (.copy,   tr("Copy"),   hasSel, { ex.copySelection() }),
             (.rename, tr("Rename"), ex.tab.selection.count == 1, { ex.beginRename() }),
-            (.share,  tr("Share"),           hasSel, { share(ex) }),
+            (.share,  tr("Share"),           hasSel && ex.remote == nil, { share(ex) }),
             (.delete, tr("Delete"), hasSel, { ex.deleteSelection(permanent: false) }),
         ])
     }
 
     static func item(_ ex: Explorer) -> [MenuEntry] {
         let sel = ex.selectedItems
+        if ex.remote != nil { return ex.remoteMenu(sel) }
         let single = sel.count == 1
         let isFolder = single && sel[0].isDirectory && !sel[0].isPackage
         var entries: [MenuEntry] = []
@@ -114,7 +115,12 @@ enum ContextMenus {
         entries.append(MenuEntry(title: tr("Copy as path"), icon: .copy,
                                  shortcut: Settings.shared.display(for: .copyPath)) { ex.copyPath() })
         if !ex.isInsideArchive, sel.allSatisfy(ImageTools.isImage) { entries.append(ImageTools.menu(ex, sel)) }
-        entries.append(MenuEntry(title: tr("Compress to ZIP file"), icon: .compress) { ex.zipSelection() })
+        if !ex.isInsideArchive, ex.currentDirectory != nil {
+            entries.append(MenuEntry(title: tr("Compress to ZIP file"), icon: .compress,
+                                     shortcut: Settings.shared.display(for: .compress)) { ex.zipSelection() })
+            entries.append(MenuEntry(title: tr("Add to archive…"), icon: .compress,
+                                     shortcut: Settings.shared.display(for: .addToArchive)) { Keys.perform(.addToArchive, ex: ex) })
+        }
         entries.append(MenuEntry(title: tr("Create shortcut"), icon: .link) {
             guard let dir = ex.currentDirectory else { return }
             Ops.makeShortcut(for: sel.map(\.url), in: dir); ex.reload()
@@ -134,18 +140,19 @@ enum ContextMenus {
     }
 
     static func background(_ ex: Explorer) -> [MenuEntry] {
+        if ex.remote != nil { return ex.remoteMenu([]) }
         let prefs = Prefs.shared
         return [
             MenuEntry(title: tr("View"), icon: .view, submenu: ViewMode.allCases.map { m in
-                MenuEntry(title: m.label, radio: prefs.viewMode == m) { prefs.viewMode = m }
-            }),
+                MenuEntry(title: m.label, radio: ex.viewMode == m) { ex.viewMode = m }
+            } + [.sep(), MenuEntry(title: tr("Apply this view to all folders")) { FolderViews.applyToAll(ex.layout) }]),
             MenuEntry(title: tr("Sort by"), icon: .sort, submenu: SortKey.allCases.map { k in
-                MenuEntry(title: k.label, radio: prefs.sortKey == k) {
-                    prefs.sortKey = k; ex.resort()
+                MenuEntry(title: k.label, radio: ex.sortKey == k) {
+                    ex.sortKey = k; ex.resort()
                 }
             } + [.sep(),
-                 MenuEntry(title: tr("Ascending"), radio: prefs.sortAscending) { prefs.sortAscending = true; ex.resort() },
-                 MenuEntry(title: tr("Descending"), radio: !prefs.sortAscending) { prefs.sortAscending = false; ex.resort() }]),
+                 MenuEntry(title: tr("Ascending"), radio: ex.sortAscending) { ex.sortAscending = true; ex.resort() },
+                 MenuEntry(title: tr("Descending"), radio: !ex.sortAscending) { ex.sortAscending = false; ex.resort() }]),
             MenuEntry(title: tr("Refresh"), icon: .refresh, shortcut: Settings.shared.display(for: .refresh)) { ex.reload() },
         ] + (ex.tab.location == .recycleBin ? [
             MenuEntry(title: tr("Empty Recycle Bin"), icon: .recycleBin, enabled: !ex.tab.items.isEmpty) {
@@ -167,12 +174,7 @@ enum ContextMenus {
                     configuration: NSWorkspace.OpenConfiguration())
             },
             .sep(),
-            MenuEntry(title: tr("New"), icon: .newItem, enabled: ex.currentDirectory != nil, submenu: [
-                MenuEntry(title: tr("Folder"), icon: .newFolder, shortcut: Settings.shared.display(for: .newFolder)) { ex.newFolder() },
-                .sep(),
-                MenuEntry(title: tr("Text Document"), icon: .document) { ex.newFile(named: "New Text Document.txt") },
-                MenuEntry(title: tr("Rich Text Document"), icon: .document) { ex.newFile(named: "New Rich Text Document.rtf") },
-            ]),
+            MenuEntry(title: tr("New"), icon: .newItem, enabled: ex.transferTarget != nil, submenu: NewFiles.menu(ex)),
             .sep(),
             MenuEntry(title: tr("Properties"), icon: .properties,
                       shortcut: Settings.shared.display(for: .properties)) { ex.showProperties() },

@@ -20,6 +20,8 @@ final class AppState {
         ) { [weak self] note in
             guard let self, let w = note.object as? NSWindow else { return }
             if let observation { NotificationCenter.default.removeObserver(observation) }
+            // The last window takes the session with it, so it is saved first.
+            if self.windows.count == 1 { Session.save() }
             self.map.removeValue(forKey: ObjectIdentifier(w))
             self.windows.removeAll { $0 === w }
         }
@@ -33,6 +35,10 @@ final class AppState {
             guard let m = model(for: window) else { return false }
             return m.left === explorer || m.right === explorer
         }
+    }
+
+    var open: [(window: NSWindow, model: WindowModel)] {
+        windows.compactMap { w in model(for: w).map { (w, $0) } }
     }
 
     var hasWindows: Bool { !windows.isEmpty }
@@ -51,7 +57,7 @@ final class AppState {
     var active: Explorer? { activeModel?.active }
 
     @discardableResult
-    func openNewWindow(at location: Location = .home) -> NSWindow {
+    func openNewWindow(at location: Location = .home, layout: Workspace? = nil) -> NSWindow {
         // WINEXP_SIZE=1400x900 opens at a given size, for screenshots.
         var size = NSSize(width: 1135, height: 640)
         if let spec = ProcessInfo.processInfo.environment["WINEXP_SIZE"] {
@@ -72,7 +78,7 @@ final class AppState {
         window.minSize = NSSize(width: 780, height: 480)
         window.backgroundColor = NSColor(Win.chrome)
 
-        let hosting = NSHostingView(rootView: ContentView(start: location))
+        let hosting = NSHostingView(rootView: ContentView(start: location, layout: layout))
         // Draw right up into the title bar area and never let content resize
         // the window (which used to push the details pane off screen).
         hosting.safeAreaRegions = []
@@ -133,6 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var keyMonitor: Any?
     private var scrollMonitor: Any?
     private var rightClickMonitor: Any?
+    private var middleClickMonitor: Any?
     private var marqueeMonitor: Any?
     private var blurMonitor: Any?
     /// Set when the launch came from "open this folder" / a reveal request:
@@ -144,17 +151,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: .languageChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.buildMenu() }
         }
+        NotificationCenter.default.addObserver(forName: .bindingsChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.buildMenu() }
+        }
         Settings.shared.applyTheme()
         let env = ProcessInfo.processInfo.environment
         if env["WINEXP_TEST"] == "drop" { DropHighlight.forceOn = true }
-        let start: Location = env["WINEXP_START"].map { .folder(URL(fileURLWithPath: $0)) } ?? .home
+        let start: Location = env["WINEXP_START"].map { SFTP.location(from: $0) ?? .folder(URL(fileURLWithPath: $0)) } ?? .home
         FileViewer.installRevealHandler(self)
         if !(openedFromEvent && AppState.shared.hasWindows) {
-            AppState.shared.openNewWindow(at: start)
+            if !Session.restore() { AppState.shared.openNewWindow(at: start) }
         }
+        NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil,
+                                               queue: .main) { _ in Session.save() }
         installKeyHandler()
         NSApp.activate(ignoringOtherApps: true)
-        if env["WINEXP_SELFTEST"] == nil && env["WINEXP_DEMO"] == nil && env["WINEXP_SNAPSHOT"] == nil {
+        // Development runs are always "out of date": no update alert over them.
+        if env["WINEXP_UPDATE_NOW"] != nil || !env.keys.contains(where: { $0.hasPrefix("WINEXP_") }) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { Updater.checkAtLaunch(); Updater.startPeriodicChecks() }
         }
         if env["WINEXP_SELFTEST"] != nil {
@@ -182,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc private func checkForUpdates() { Updater.check(manual: true) }
+    func applicationWillTerminate(_ notification: Notification) { Session.save(); SFTP.disconnectAll() }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard TransferQueue.shared.hasActive else { return .terminateNow }
@@ -201,55 +214,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    // MARK: Menu bar (kept minimal; the app's own UI carries the commands)
-
     private func buildMenu() {
-        let main = NSMenu()
-
-        let appItem = NSMenuItem()
-        let appMenu = NSMenu()
-        appMenu.addItem(withTitle: tr("About File Explorer"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
-        let upd = appMenu.addItem(withTitle: tr("Check for Updates…"), action: #selector(checkForUpdates), keyEquivalent: "")
-        upd.target = self
-        appMenu.addItem(.separator())
-        let services = appMenu.addItem(withTitle: tr("Services"), action: nil, keyEquivalent: "")
-        let servicesMenu = NSMenu(title: tr("Services"))
-        services.submenu = servicesMenu
-        NSApp.servicesMenu = servicesMenu
-        appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: tr("Hide File Explorer"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(withTitle: tr("Quit File Explorer"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        appItem.submenu = appMenu
-        main.addItem(appItem)
-
-        let editItem = NSMenuItem()
-        let editMenu = NSMenu(title: tr("Edit"))
-        editMenu.addItem(withTitle: tr("Undo"), action: Selector(("undo:")), keyEquivalent: "z")
-        editMenu.addItem(withTitle: tr("Redo"), action: Selector(("redo:")), keyEquivalent: "Z")
-        editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: tr("Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: tr("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: tr("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: tr("Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        editItem.submenu = editMenu
-        main.addItem(editItem)
-
-        let windowItem = NSMenuItem()
-        let windowMenu = NSMenu(title: tr("Window"))
-        windowMenu.addItem(withTitle: tr("Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        windowMenu.addItem(withTitle: tr("Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
-        windowItem.submenu = windowMenu
-        main.addItem(windowItem)
-        NSApp.windowsMenu = windowMenu
-
-        NSApp.mainMenu = main
+        MenuBar.shared.install { Updater.check(manual: true) }
     }
 
     // MARK: Keyboard
 
     private var editingText: Bool {
         guard let r = NSApp.keyWindow?.firstResponder else { return false }
-        return r is NSTextView || r is NSTextField
+        // Selectable text (a preview, an error message) holds the keyboard
+        // only while something in it is selected, so that Copy copies it.
+        if let text = r as? NSTextView { return text.isEditable || text.selectedRange().length > 0 }
+        return r is NSTextField
     }
 
     private func installKeyHandler() {
@@ -278,13 +254,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rightClickMonitor = NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { event in
             RightClickRouter.shared.route(event) ? nil : event
         }
+        middleClickMonitor = NSEvent.addLocalMonitorForEvents(matching: .otherMouseUp) { event in
+            guard event.buttonNumber == 2,
+                  let view = RightClickRouter.shared.target(at: RightClickRouter.rootPoint(event), in: event.window),
+                  let action = view.onMiddle, AppState.shared.explorer(for: event.window)?.sheet == nil else { return event }
+            action()
+            return nil
+        }
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
             // Ctrl+wheel cycles icon sizes, as in Explorer.
             guard event.modifierFlags.contains(.control) || event.modifierFlags.contains(.command) else {
                 return event
             }
             let modes: [ViewMode] = [.details, .smallIcons, .mediumIcons, .largeIcons, .extraLargeIcons]
-            let prefs = Prefs.shared
+            guard let ex = AppState.shared.active else { return event }
             // A trackpad fires dozens of tiny events per swipe: accumulate them
             // so one gesture steps one size at a time. A wheel notch steps at once.
             if event.phase == .began || event.phase == .mayBegin { WheelZoom.accumulated = 0 }
@@ -293,8 +276,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard abs(WheelZoom.accumulated) >= threshold else { return nil }
             let up = WheelZoom.accumulated > 0
             WheelZoom.accumulated = 0
-            let i = modes.firstIndex(of: prefs.viewMode) ?? 0
-            prefs.viewMode = modes[up ? min(modes.count - 1, i + 1) : max(0, i - 1)]
+            let i = modes.firstIndex(of: ex.viewMode) ?? 0
+            ex.viewMode = modes[up ? min(modes.count - 1, i + 1) : max(0, i - 1)]
             return nil
         }
     }
@@ -378,10 +361,13 @@ enum Keys {
         // closes it, and nothing reaches the files behind it.
         if ex.sheet != nil {
             if code == 53 { return DialogKey.press(.cancel, in: NSApp.keyWindow) }
+            if code == 125 || code == 126, DialogKey.press(code == 125 ? .down : .up, in: NSApp.keyWindow) { return true }
             if editingText || ctrl { return false }
             if code == 36 || code == 76 { _ = DialogKey.press(.primary, in: NSApp.keyWindow) }
             return code != 48   // Tab still moves between the fields
         }
+
+        if MenuKeyboard.shared.handle(code) { return true }
 
         // While a field is being edited, only Escape is ours.
         if editingText {
@@ -418,7 +404,7 @@ enum Keys {
         case 119: ex.selectLast(); return true
         case 116, 121:                                                  // Page Up / Page Down
             let marquee = MarqueeController.shared
-            let page = Prefs.shared.viewMode == .list ? marquee.perLine(for: ex, vertical: true)
+            let page = ex.viewMode == .list ? marquee.perLine(for: ex, vertical: true)
                 : marquee.rowsPerPage(for: ex) * marquee.perLine(for: ex)
             ex.moveSelection(by: code == 116 ? -page : page, extend: shift)
             return true
@@ -445,6 +431,8 @@ enum Keys {
     }
 
     static func perform(_ command: Command, ex: Explorer) {
+        // Most file commands have no meaning on a server.
+        guard ex.remote == nil || command.isAvailable(ex) else { NSSound.beep(); return }
         let prefs = Prefs.shared
         switch command {
         case .copy: ex.copySelection()
@@ -462,6 +450,9 @@ enum Keys {
         case .deletePermanent: ex.deleteSelection(permanent: true)
         case .newFolder: ex.newFolder()
         case .newTextDocument: ex.newFile(named: "New Text Document.txt")
+        case .addToArchive:
+            let urls = ex.selectedItems.map(\.url)
+            if urls.isEmpty || ex.currentDirectory == nil { NSSound.beep() } else { ex.sheet = .compress(urls) }
         case .compress: ex.zipSelection()
         case .createShortcut:
             if let dir = ex.currentDirectory {
@@ -525,14 +516,16 @@ enum Keys {
         case .fullScreen: NSApp.keyWindow?.toggleFullScreen(nil)
         case .openSettings:
             NotificationCenter.default.post(name: .explorerCommand, object: ExplorerCommand.openSettings)
-        case .viewExtraLarge: prefs.viewMode = .extraLargeIcons
-        case .viewLarge: prefs.viewMode = .largeIcons
-        case .viewMedium: prefs.viewMode = .mediumIcons
-        case .viewSmall: prefs.viewMode = .smallIcons
-        case .viewList: prefs.viewMode = .list
-        case .viewDetails: prefs.viewMode = .details
-        case .viewTiles: prefs.viewMode = .tiles
-        case .viewContent: prefs.viewMode = .content
+        case .viewExtraLarge: ex.viewMode = .extraLargeIcons
+        case .viewLarge: ex.viewMode = .largeIcons
+        case .viewMedium: ex.viewMode = .mediumIcons
+        case .viewSmall: ex.viewMode = .smallIcons
+        case .viewList: ex.viewMode = .list
+        case .viewDetails: ex.viewMode = .details
+        case .viewTiles: ex.viewMode = .tiles
+        case .viewContent: ex.viewMode = .content
+        case .viewColumns: ex.viewMode = .columns
+        case .commandPalette: ex.sheet = .palette
         }
     }
 
@@ -547,7 +540,7 @@ enum Keys {
         let forward = code == 124 || code == 125, sideways = code == 123 || code == 124
         let marquee = MarqueeController.shared
         let step: Int
-        switch Prefs.shared.viewMode {
+        switch ex.viewMode {
         case .extraLargeIcons, .largeIcons, .mediumIcons, .smallIcons, .tiles:
             step = sideways ? 1 : marquee.perLine(for: ex)
         case .list:
@@ -555,7 +548,10 @@ enum Keys {
         default:
             if sideways {
                 if code == 123 { ex.up() }
-                else if let f = ex.selectedItems.first, f.isDirectory, !f.isPackage { ex.open(f) }
+                else if let f = ex.selectedItems.first, f.isDirectory, !f.isPackage {
+                    ex.open(f)
+                    if ex.viewMode == .columns, ex.tab.selection.isEmpty { ex.selectFirst() }
+                }
                 return
             }
             step = 1

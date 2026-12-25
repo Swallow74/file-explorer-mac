@@ -5,7 +5,6 @@ import AppKit
 
 struct StatusBar: View {
     @ObservedObject var ex: Explorer
-    @ObservedObject var prefs = Prefs.shared
     @ObservedObject private var transfers = TransferQueue.shared
 
     var body: some View {
@@ -43,14 +42,19 @@ struct StatusBar: View {
                 .padding(.trailing, 6)
             }
 
+            if let free = ex.freeSpace {
+                Text(tr("%@ free", FileItem.friendlySize(free)))
+                    .font(Win.body(11)).foregroundStyle(Win.textTertiary).padding(.trailing, 8)
+            }
+
             WinButton(tooltip: tr("Details view (Ctrl+Shift+6)"),
-                      active: prefs.viewMode == .details, padding: 6, height: 22, corner: 3) {
-                prefs.viewMode = .details
+                      active: ex.viewMode == .details, padding: 6, height: 22, corner: 3) {
+                ex.viewMode = .details
             } content: { Glyph(icon: .listView, size: 14, color: Win.textSecondary, weight: 1.15) }
 
             WinButton(tooltip: tr("Large icons view (Ctrl+Shift+2)"),
-                      active: prefs.viewMode == .largeIcons, padding: 6, height: 22, corner: 3) {
-                prefs.viewMode = .largeIcons
+                      active: ex.viewMode == .largeIcons, padding: 6, height: 22, corner: 3) {
+                ex.viewMode = .largeIcons
             } content: { Glyph(icon: .gridView, size: 14, color: Win.textSecondary, weight: 1.15) }
                 .padding(.trailing, 8)
         }
@@ -192,12 +196,12 @@ struct TransferRow: View {
                      : job.state == .waiting ? tr("Waiting…") : tr("%@% complete", job.percent))
                     .font(Win.body(15, weight: .semibold)).foregroundStyle(Win.text)
                 Spacer()
-                WinButton(tooltip: job.paused ? tr("Resume") : tr("Pause"), padding: 6, height: 24) {
+                if job.operation == nil { WinButton(tooltip: job.paused ? tr("Resume") : tr("Pause"), padding: 6, height: 24) {
                     TransferQueue.shared.togglePause(job.id)
                 } content: {
                     Image(systemName: job.paused ? "play.fill" : "pause.fill")
                         .font(.system(size: 10)).foregroundStyle(Win.textSecondary)
-                }
+                } }
                 WinButton(tooltip: tr("Cancel"), padding: 6, height: 24) {
                     TransferQueue.shared.cancel(job.id)
                 } content: {
@@ -363,6 +367,10 @@ struct DetailsPane: View {
                 if !item.isDirectory {
                     PropRow(label: tr("Size"), value: FileItem.friendlySize(item.size))
                 }
+                if !item.isDirectory {
+                    MediaFields(item: item) { label, value in PropRow(label: label, value: value).padding(.bottom, 12) }
+                        .padding(.bottom, -12)
+                }
                 PropRow(label: tr("Location"), value: item.url.deletingLastPathComponent().path)
                 PropRow(label: tr("Attributes"), value: item.isHidden ? tr("Hidden") : "A")
             }
@@ -379,47 +387,6 @@ struct PropRow: View {
             Text(label).font(Win.body(11)).foregroundStyle(Win.textTertiary)
             Text(value).font(Win.body(12)).foregroundStyle(Win.text)
                 .lineLimit(3).textSelection(.enabled)
-        }
-    }
-}
-
-// MARK: - Preview pane
-
-struct PreviewPane: View {
-    @ObservedObject var ex: Explorer
-    @State private var image: NSImage?
-
-    private var item: FileItem? { ex.selectedItems.first }
-
-    var body: some View {
-        VStack {
-            if let item {
-                if let image {
-                    Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).padding(12)
-                } else {
-                    ItemIcon(item: item, size: 96).padding(.top, 40)
-                    Text(tr("No preview available"))
-                        .font(Win.body(12)).foregroundStyle(Win.textTertiary).padding(.top, 8)
-                }
-            } else {
-                Text(tr("Select a file to preview."))
-                    .font(Win.body(12)).foregroundStyle(Win.textTertiary).padding(16)
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(width: 320)
-        .background(Win.sidebar)
-        .overlay(alignment: .leading) { Rectangle().fill(Win.divider).frame(width: 1) }
-        .onChange(of: item) { _, _ in loadPreview() }
-        .onAppear(perform: loadPreview)
-    }
-
-    private func loadPreview() {
-        image = nil
-        guard let item, !item.isDirectory else { return }
-        if let cached = ThumbCache.shared.cached(item.url, modified: item.modified, size: 512) { image = cached; return }
-        ThumbCache.shared.request(item.url, modified: item.modified, size: 512, kind: item.kind) { img in
-            if self.item == item { image = img }
         }
     }
 }

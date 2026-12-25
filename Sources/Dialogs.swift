@@ -26,13 +26,15 @@ struct WinDialog<Content: View, Footer: View>: View {
 
             content()
 
-            HStack(spacing: 8) {
-                Spacer()
-                footer()
+            if Footer.self != EmptyView.self {
+                HStack(spacing: 8) {
+                    Spacer()
+                    footer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .background(Win.chrome)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .background(Win.chrome)
         }
         .frame(width: width)
         .background(Win.dialog)
@@ -78,7 +80,7 @@ struct WinDialogButton: View {
 /// window-level key monitor sees every press first, so the buttons register
 /// with it instead, and `Keys` asks for the one in the key window.
 struct DialogKey: NSViewRepresentable {
-    enum Role { case primary, cancel }
+    enum Role { case primary, cancel, up, down }
     let role: Role
     let enabled: Bool
     let action: () -> Void
@@ -171,7 +173,7 @@ struct PropertiesDialog: View {
 
                 ScrollView {
                     if tab == 0 { general } else if tab == 1 { details }
-                    else if let single { ChecksumsView(url: single.url) }
+                    else if let single { if tab == 2, permitted { PermissionsView(item: single) } else { ChecksumsView(url: single.url) } }
                 }
                 .frame(height: min(340, maxHeight))
             }
@@ -185,8 +187,11 @@ struct PropertiesDialog: View {
 
     private var tabNames: [String] {
         let hashable = single.map { !$0.isDirectory && !Loader.isRemote($0.url) } ?? false
-        return [tr("General"), tr("Details")] + (hashable ? [tr("Checksums")] : [])
+        return [tr("General"), tr("Details")] + (permitted ? [tr("Permissions")] : []) + (hashable ? [tr("Checksums")] : [])
     }
+
+    /// The rights of a file on a share are the server's business.
+    private var permitted: Bool { single.map { !Loader.isRemote($0.url) && FileManager.default.fileExists(atPath: $0.url.path) } ?? false }
 
     private var titleName: String {
         single.map { $0.displayName } ?? trp(items.count, "%@ item", "%@ items")
@@ -236,7 +241,7 @@ struct PropertiesDialog: View {
                 DialogRow(tr("Date modified:"), single.modifiedText)
                 DialogRow(tr("Date created:"), single.createdText)
                 DialogRow(tr("Size:"), totalText)
-                DialogRow(tr("Owner:"), NSUserName())
+                if !single.isDirectory { MediaFields(item: single) { DialogRow($0 + ":", $1) } }
             } else {
                 ForEach(items.prefix(30)) { i in
                     DialogRow(i.displayName, i.sizeText)

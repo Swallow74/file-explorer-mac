@@ -26,6 +26,10 @@ struct TitleBar: View {
                                 guard ex.tabs.indices.contains(idx),
                                       case .folder(let dir) = ex.tabs[idx].location else { return false }
                                 return DropHandler.handle(providers: providers, into: dir, ex: ex, modifiers: NSEvent.modifierFlags)
+                            },
+                            onMove: { steps in
+                                guard let from = ex.tabs.firstIndex(where: { $0.id == t.id }) else { return }
+                                ex.moveTab(from: from, to: max(0, min(ex.tabs.count - 1, from + steps)))
                             })
                 }
                 WinButton(tooltip: tr("New tab (Ctrl+T)"), padding: 8, height: 28, corner: 4) {
@@ -36,9 +40,11 @@ struct TitleBar: View {
                 .padding(.leading, 4)
             }
             .padding(.leading, 8)
+            // The tabs take what they need first, down to their minimum.
+            .layoutPriority(1)
 
             WindowDragArea()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 60, maxWidth: .infinity, maxHeight: .infinity)
 
             HStack(spacing: 0) {
                 CaptionButton(icon: .minimize) { NSApp.keyWindow?.miniaturize(nil) }
@@ -70,6 +76,10 @@ struct TitleBar: View {
             },
             .sep(),
             MenuEntry(title: tr("Close tab"), shortcut: "Ctrl+W") { ex.closeTab(i) },
+            MenuEntry(title: tr("Close other tabs"), enabled: ex.tabs.count > 1) { ex.closeOtherTabs(than: i) },
+            MenuEntry(title: tr("Close tabs to the right"), enabled: i < ex.tabs.count - 1) {
+                ex.closeOtherTabs(than: i, rightOnly: true)
+            },
             MenuEntry(title: tr("Reopen closed tab"), shortcut: "Ctrl+Shift+T") { ex.reopenClosedTab() },
         ]
     }
@@ -84,6 +94,10 @@ struct TabChip: View {
     let onClose: () -> Void
     var onContext: (CGPoint) -> Void = { _ in }
     var onDropInto: ([NSItemProvider]) -> Bool = { _ in false }
+    /// Dragged past its neighbours: by how many places, left is negative.
+    var onMove: (Int) -> Void = { _ in }
+    @State private var width: CGFloat = 232
+    @State private var movedBy = 0
     @State private var hovering = false
     @State private var dropTargeted = false
 
@@ -110,7 +124,11 @@ struct TabChip: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, 6)
-        .frame(width: 232, height: 34, alignment: .leading)
+        .frame(minWidth: 44, maxWidth: 232, minHeight: 34, maxHeight: 34, alignment: .leading)
+        .background(GeometryReader { g in
+            Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { _, w in width = w }
+        })
+        .help(title)
         .background(
             UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 0,
                                    bottomTrailingRadius: 0, topTrailingRadius: 8, style: .continuous)
@@ -124,7 +142,16 @@ struct TabChip: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(perform: onSelect)
-        .onRightClick(perform: onContext)
+        .simultaneousGesture(DragGesture(minimumDistance: 10, coordinateSpace: .named("root"))
+            .onChanged { g in
+                let steps = Int((g.translation.width / max(width, 1)).rounded())
+                guard steps != movedBy else { return }
+                onMove(steps - movedBy)
+                movedBy = steps
+            }
+            .onEnded { _ in movedBy = 0 })
+        .accessibleButton(title, selected: active, action: onSelect)
+        .onRightClick(middle: onClose, perform: onContext)
     }
 }
 
@@ -145,6 +172,7 @@ struct CaptionButton: View {
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
             .onTapGesture(perform: action)
+            .accessibleButton(icon == .close ? tr("Close") : icon == .minimize ? tr("Minimize") : tr("Zoom"), action: action)
     }
 }
 
@@ -185,7 +213,7 @@ struct NavBar: View {
             } content: { Glyph(icon: .refresh, size: 16, color: Win.text) }
                 .padding(.leading, 6)
 
-            SearchBox(ex: ex)
+            SearchBox(ex: ex, menus: menus)
                 .frame(minWidth: 140, idealWidth: 260, maxWidth: 260)
                 .padding(.leading, 8)
         }
@@ -368,6 +396,8 @@ struct CrumbChevron: View {
 
 struct SearchBox: View {
     @ObservedObject var ex: Explorer
+    let menus: MenuController
+    @State private var frame: CGRect = .zero
     @State private var hovering = false
     @FocusState private var focused: Bool
 
@@ -395,9 +425,20 @@ struct SearchBox: View {
                 .buttonStyle(.plain)
                 .hoverFill()
             }
-            Glyph(icon: .search, size: 15, color: Win.textSecondary, weight: 1.2)
+            WinButton(tooltip: tr("Search filters"), padding: 3, height: 22, corner: 3) {
+                menus.show(id: "search", anchor: frame, entries: ex.searchMenu(), width: 230)
+            } content: {
+                HStack(spacing: 3) {
+                    Glyph(icon: .search, size: 15, color: Win.textSecondary, weight: 1.2)
+                    Glyph(icon: .chevronDown, size: 9, color: Win.textTertiary, weight: 1.3)
+                }
+            }
         }
-        .padding(.horizontal, 10)
+        .background(GeometryReader { g in
+            Color.clear.onAppear { frame = g.frame(in: .named("root")) }
+                .onChange(of: g.frame(in: .named("root"))) { _, f in frame = f }
+        })
+        .padding(.leading, 10).padding(.trailing, 6)
         .frame(height: 32)
         .background(WinRR(radius: 4).fill(focused ? Win.fieldFocus : (hovering ? Win.fieldHover : Win.field)))
         .overlay(WinRR(radius: 4).stroke(focused ? Win.strokeStrong : Win.stroke, lineWidth: 1))
@@ -423,7 +464,7 @@ struct CommandBar: View {
     @State private var frames: [String: CGRect] = [:]
 
     private var hasSelection: Bool { !ex.tab.selection.isEmpty }
-    private var canWrite: Bool { ex.currentDirectory != nil }
+    private var canWrite: Bool { ex.transferTarget != nil }
 
     var body: some View {
         GeometryReader { geo in
@@ -437,7 +478,7 @@ struct CommandBar: View {
         let veryRoomy = width > 1080
         return HStack(spacing: 2) {
             WinButton(id: "cb.new", tooltip: tr("New item"), enabled: canWrite, padding: 10, height: 32) {
-                menus.show(id: "new", anchor: frames["cb.new"] ?? .zero, entries: newMenu(), width: 250)
+                menus.show(id: "new", anchor: frames["cb.new"] ?? .zero, entries: NewFiles.menu(ex), width: 250)
             } content: {
                 HStack(spacing: 8) {
                     Glyph(icon: .newItem, size: 16, color: Win.text, weight: 1.2)
@@ -448,7 +489,7 @@ struct CommandBar: View {
 
             Sep()
 
-            WinButton(tooltip: tr("Cut (%@)", Settings.shared.display(for: .cut) ?? ""), enabled: hasSelection, padding: 9, height: 32) {
+            WinButton(tooltip: tr("Cut (%@)", Settings.shared.display(for: .cut) ?? ""), enabled: hasSelection && ex.remote == nil, padding: 9, height: 32) {
                 ex.cutSelection()
             } content: { Glyph(icon: .cut, size: 16, color: Win.text) }
 
@@ -464,7 +505,7 @@ struct CommandBar: View {
                 ex.beginRename()
             } content: { Glyph(icon: .rename, size: 16, color: Win.text) }
 
-            WinButton(tooltip: tr("Share"), enabled: hasSelection, padding: 9, height: 32) {
+            WinButton(tooltip: tr("Share"), enabled: hasSelection && ex.remote == nil, padding: 9, height: 32) {
                 shareSelection()
             } content: { Glyph(icon: .share, size: 16, color: Win.text) }
 
@@ -566,40 +607,23 @@ struct CommandBar: View {
 
     // MARK: Menu definitions
 
-    private func newMenu() -> [MenuEntry] {
-        [
-            MenuEntry(title: tr("Folder"), icon: .newFolder, shortcut: Settings.shared.display(for: .newFolder)) { ex.newFolder() },
-            MenuEntry(title: tr("Shortcut"), icon: .link) {
-                guard let dir = ex.currentDirectory else { return }
-                Ops.makeShortcut(for: ex.selectedItems.map(\.url), in: dir); ex.reload()
-            },
-            .sep(),
-            MenuEntry(title: tr("Text Document"), icon: .document) { ex.newFile(named: "New Text Document.txt") },
-            MenuEntry(title: tr("Rich Text Document"), icon: .document) { ex.newFile(named: "New Rich Text Document.rtf") },
-            MenuEntry(title: tr("Microsoft Word Document"), icon: .document) { ex.newFile(named: "New Microsoft Word Document.docx") },
-            MenuEntry(title: tr("Microsoft Excel Worksheet"), icon: .document) { ex.newFile(named: "New Microsoft Excel Worksheet.xlsx") },
-            .sep(),
-            MenuEntry(title: tr("Compressed (zipped) Folder"), icon: .compress) { ex.zipSelection() },
-        ]
-    }
-
     private func sortMenu() -> [MenuEntry] {
         var entries = SortKey.allCases.map { key in
-            MenuEntry(title: key.label, radio: prefs.sortKey == key) {
-                prefs.sortKey = key; ex.resort()
+            MenuEntry(title: key.label, radio: ex.sortKey == key) {
+                ex.sortKey = key; ex.resort()
             }
         }
         entries.append(.sep())
-        entries.append(MenuEntry(title: tr("Ascending"), radio: prefs.sortAscending) {
-            prefs.sortAscending = true; ex.resort()
+        entries.append(MenuEntry(title: tr("Ascending"), radio: ex.sortAscending) {
+            ex.sortAscending = true; ex.resort()
         })
-        entries.append(MenuEntry(title: tr("Descending"), radio: !prefs.sortAscending) {
-            prefs.sortAscending = false; ex.resort()
+        entries.append(MenuEntry(title: tr("Descending"), radio: !ex.sortAscending) {
+            ex.sortAscending = false; ex.resort()
         })
         entries.append(.sep())
         entries.append(MenuEntry(title: tr("Group by"), submenu: ["(None)", "Name", "Type", "Date modified", "Size"].map { key in
-            MenuEntry(title: tr(key), radio: prefs.groupBy == key) {
-                prefs.groupBy = key; ex.collapsedGroups.removeAll()
+            MenuEntry(title: tr(key), radio: ex.groupBy == key) {
+                ex.groupBy = key; ex.collapsedGroups.removeAll()
             }
         }))
         return entries
@@ -609,8 +633,8 @@ struct CommandBar: View {
         var entries: [MenuEntry] = ViewMode.allCases.map { mode in
             MenuEntry(title: mode.label,
                       shortcut: Settings.shared.display(for: mode.viewCommand),
-                      radio: prefs.viewMode == mode) {
-                prefs.viewMode = mode
+                      radio: ex.viewMode == mode) {
+                ex.viewMode = mode
             }
         }
         entries.append(.sep())

@@ -14,6 +14,8 @@ enum Location: Hashable {
     case recycleBin
     /// Browsing inside an archive: the archive file, and the path within it.
     case archive(URL, String)
+    /// A folder on an SSH server ("user@host:port"); "" is the home folder.
+    case sftp(String, String)
 
     var isNetworkPage: Bool {
         switch self {
@@ -25,7 +27,7 @@ enum Location: Hashable {
     var url: URL? {
         switch self {
         case .folder(let u): return u
-        case .archive: return nil
+        case .archive, .sftp: return nil
         case .gallery: return Places.pictures
         case .network: return URL(fileURLWithPath: "/Volumes")
         case .recycleBin: return Places.trash
@@ -42,6 +44,7 @@ enum Location: Hashable {
         case .network: return "Network"
         case .networkHost(let key): return "Network/" + key
         case .recycleBin: return "Recycle Bin"
+        case .sftp(let server, let path): return SFTP.address(server, path)
         default: return title
         }
     }
@@ -58,6 +61,7 @@ enum Location: Hashable {
         case .archive(let archive, let inner):
             return inner.isEmpty ? archive.lastPathComponent
                                  : String(inner.split(separator: "/").last ?? "")
+        case .sftp(let server, let path): return path.isEmpty || path == "/" ? server : (path as NSString).lastPathComponent
         }
     }
 
@@ -70,6 +74,7 @@ enum Location: Hashable {
         case .recycleBin: return .recycleBin
         case .folder(let u): return Places.icon(for: u)
         case .archive: return .compress
+        case .sftp: return .network
         }
     }
 }
@@ -345,24 +350,6 @@ enum Ops {
         }
     }
 
-    @discardableResult
-    static func zip(_ urls: [URL], in dir: URL) -> URL? {
-        guard let first = urls.first else { return nil }
-        let base = urls.count == 1 ? first.deletingPathExtension().lastPathComponent : "Archive"
-        let dest = uniqueURL(for: base + ".zip", in: dir, copySuffix: false)
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-        p.currentDirectoryURL = dir
-        // Working inside dir, the "./" prefix stops a file whose name begins
-        // with a dash from being parsed as a zip option; zip strips it again
-        // when it stores the entry names.
-        p.arguments = ["-r", "-q", "./" + dest.lastPathComponent]
-            + urls.map { "./" + $0.lastPathComponent }
-        do { try p.run() } catch { return nil }
-        p.waitUntilExit()
-        return p.terminationStatus == 0 ? dest : nil
-    }
-
     /// Recursive size. `progress` gets the running totals a few times a second;
     /// returning false from it stops the walk.
     static func folderSize(_ url: URL, progress: (((bytes: Int64, files: Int, folders: Int)) -> Bool)? = nil)
@@ -400,9 +387,15 @@ final class Explorer: ObservableObject {
     @Published var navExpanded: Set<String> = ["thispc"]
     @Published var filterKind: String? = nil
     @Published var collapsedGroups: Set<String> = []
+    /// True while a search is still walking the folder.
+    @Published var searchRunning = false
+    /// Room left on the volume on screen, for the status bar.
+    @Published private(set) var freeSpace: Int64?
+    /// View mode, sort and grouping of the folder on screen (see FolderViews).
+    @Published private(set) var layout = ViewLayout.standard
     /// Tab whose remote-folder listing is running in the background; the
     /// file area overlays an hourglass while it is the one on screen.
-    @Published private(set) var waitingTab: UUID? = nil
+    @Published var waitingTab: UUID? = nil
     /// Bumped by every reload: a slow listing (a NAS waking up) that lands
     /// after a newer one must not overwrite it with an older snapshot.
     private var loadGen = 0
@@ -424,7 +417,7 @@ final class Explorer: ObservableObject {
     /// The items as the file area lays them out: one untitled group when
     /// grouping is off, otherwise Windows' buckets in their own order.
     var displayGroups: [ItemGroup] {
-        let mode = Prefs.shared.groupBy
+        let mode = groupBy
         let items = tab.items
         guard mode != "(None)", !items.isEmpty else { return [ItemGroup(title: "", items: items)] }
         let buckets = Dictionary(grouping: items) { Grouping.key($0, by: mode) }
@@ -449,6 +442,10 @@ final class Explorer: ObservableObject {
         case workspaces
         case conflicts(ConflictPrompt)
         case transferFailed(TransferJob)
+        case message(title: String, text: String)
+        case palette
+        case compress([URL])
+        case password(PasswordPrompt)
         case diskUsage(URL?)
         case selectPattern
         case duplicates
@@ -465,6 +462,10 @@ final class Explorer: ObservableObject {
             case .workspaces: return "workspaces"
             case .conflicts(let c): return "conflicts-\(c.id)"
             case .transferFailed(let j): return "failed-\(j.id)"
+            case .message(let t, _): return "message-\(t)"
+            case .palette: return "palette"
+            case .compress: return "compress"
+            case .password(let p): return "password-\(p.id)"
             case .selectPattern: return "pattern"
             case .duplicates: return "duplicates"
             case .diskUsage(let u): return "du-\(u?.path ?? "")"
@@ -475,7 +476,7 @@ final class Explorer: ObservableObject {
     let prefs = Prefs.shared
     /// Called whenever the user drives this pane, so the window can make it active.
     var onInteract: (() -> Void)?
-    private var searchWork: DispatchWorkItem?
+    var searchWork: DispatchWorkItem?
     private var watcher: DirectoryWatcher?
 
     var tab: TabState {
@@ -502,8 +503,12 @@ final class Explorer: ObservableObject {
                 forName: NSWorkspace.didWakeNotification, object: nil, queue: .main, using: refresh),
             NotificationCenter.default.addObserver(
                 forName: FolderSizes.changed, object: nil, queue: .main) { [weak self] _ in
-                guard let self, self.prefs.folderSizes, self.prefs.sortKey == .size, !self.tab.searching else { return }
+                guard let self, self.prefs.folderSizes, self.sortKey == .size, !self.tab.searching else { return }
                 self.resort()
+            },
+            NotificationCenter.default.addObserver(
+                forName: FolderViews.changed, object: nil, queue: .main) { [weak self] _ in
+                self?.setLayout(.standard)
             },
         ]
     }
@@ -522,6 +527,7 @@ final class Explorer: ObservableObject {
     func reload(quiet: Bool = false) {
         NavCache.shared.clear()
         let loc = tab.location
+        setLayout(FolderViews.layout(for: loc))
         loadGen += 1
         let gen = loadGen
         // Listing an archive spawns bsdtar, which can take seconds on a large
@@ -539,6 +545,28 @@ final class Explorer: ObservableObject {
             DispatchQueue.global(qos: .userInitiated).async {
                 let children = Archives.children(of: archive, at: inner)
                 DispatchQueue.main.async { self.apply(children, toTab: tabID, expecting: loc, gen: gen) }
+            }
+            return
+        }
+        if case .sftp(let server, let path) = loc {
+            let tabID = tab.id, showHidden = prefs.showHidden
+            if !quiet { waitingTab = tabID }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = Result { try SFTP.list(server, path, showHidden: showHidden) }
+                DispatchQueue.main.async {
+                    if self.waitingTab == tabID, gen == self.loadGen { self.waitingTab = nil }
+                    switch result {
+                    case .failure(let error):
+                        self.apply([], toTab: tabID, expecting: loc, gen: gen, issue: .failed(error.localizedDescription))
+                    case .success(let listing):
+                        // The home folder has a name once we are in it.
+                        let here = Location.sftp(server, listing.path)
+                        if path.isEmpty, gen == self.loadGen, let i = self.tabs.firstIndex(where: { $0.id == tabID }), self.tabs[i].location == loc {
+                            self.tabs[i].history[self.tabs[i].index] = here
+                        }
+                        self.apply(listing.items, toTab: tabID, expecting: path.isEmpty ? here : loc, gen: gen)
+                    }
+                }
             }
             return
         }
@@ -585,7 +613,7 @@ final class Explorer: ObservableObject {
             items = Loader.contents(of: Places.trash, showHidden: prefs.showHidden)
         case .folder(let url):
             items = Loader.contents(of: url, showHidden: prefs.showHidden)
-        case .archive:
+        case .archive, .sftp:
             break  // handled above
         }
         let issue = items.isEmpty ? loc.url.flatMap(LoadIssue.check) : nil
@@ -599,32 +627,37 @@ final class Explorer: ObservableObject {
         guard gen == loadGen,
               let i = tabs.firstIndex(where: { $0.id == id }), tabs[i].location == loc else { return }
         var items = raw
-        if let f = filterKind { items = items.filter { matchesFilter($0, f) } }
-        items = Loader.sort(items, by: prefs.sortKey, ascending: prefs.sortAscending)
+        if let f = filterKind { items = items.filter { Self.matchesFilter($0, f) } }
+        items = Loader.sort(items, by: sortKey, ascending: sortAscending)
         tabs[i].items = items
         tabs[i].issue = issue
         // Prune via a Set: a select-all in a 20k-folder scanning its
         // selection against every row was quadratic work on the main thread.
         let ids = Set(items.map(\.id))
         tabs[i].selection = tabs[i].selection.filter { ids.contains($0) }
-        if tabs[i].id == tab.id { watchCurrentFolder(); settleReveal() }
+        if tabs[i].id == tab.id { watchCurrentFolder(); settleReveal(); measureFreeSpace() }
     }
 
-    private func matchesFilter(_ item: FileItem, _ filter: String) -> Bool {
-        switch filter {
-        case "folder": return item.isDirectory && !item.isPackage
-        case "document": return [.pdf, .word, .excel, .powerpoint, .text, .code].contains(item.kind)
-        case "image": return item.kind == .image
-        case "video": return item.kind == .video
-        case "audio": return item.kind == .audio
-        case "archive": return item.kind == .archive
-        case "app": return item.kind == .app || item.kind == .executable
-        default: return true
+    private func measureFreeSpace() {
+        guard let url = currentDirectory else { freeSpace = nil; return }
+        let id = tab.id
+        DispatchQueue.global(qos: .utility).async {
+            let free = Transfers.freeSpace(url)
+            DispatchQueue.main.async { if self.tab.id == id, self.currentDirectory == url { self.freeSpace = free } }
         }
     }
 
+    /// Installs the view of the folder on screen, re-sorting if that changed.
+    func setLayout(_ next: ViewLayout) {
+        guard next != layout else { return }
+        let sorting = next.sort != layout.sort || next.ascending != layout.ascending
+        if next.group != layout.group { collapsedGroups.removeAll() }
+        layout = next
+        if sorting { resort() }
+    }
+
     func resort() {
-        tab.items = Loader.sort(tab.items, by: prefs.sortKey, ascending: prefs.sortAscending)
+        tab.items = Loader.sort(tab.items, by: sortKey, ascending: sortAscending)
     }
 
     /// Re-list a tab that is not on screen. Network folders are listed off
@@ -841,6 +874,10 @@ final class Explorer: ObservableObject {
 
     func up() {
         switch tab.location {
+        case .sftp(let server, let path):
+            guard path.count > 1 else { return }
+            go(to: .sftp(server, (path as NSString).deletingLastPathComponent))
+            reveal(SFTP.url(server, path).path)
         case .archive(let archive, let inner):
             if inner.isEmpty {
                 go(to: archive.deletingLastPathComponent())
@@ -861,6 +898,7 @@ final class Explorer: ObservableObject {
 
     var canGoUp: Bool {
         if case .home = tab.location { return false }
+        if let remote { return remote.path.count > 1 }
         return true
     }
 
@@ -873,19 +911,11 @@ final class Explorer: ObservableObject {
             } else {
                 // Extracting a single file still spawns bsdtar; keep it off
                 // the main thread so the window never freezes mid-open.
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let staged = Archives.stage(archive, entry: entry)
-                    DispatchQueue.main.async {
-                        if let staged {
-                            NSWorkspace.shared.open(staged)
-                        } else {
-                            self.sheet = .error(tr("Could not extract “%@” from the archive.", item.name))
-                        }
-                    }
-                }
+                openMember(archive, entry: entry, name: item.name)
             }
             return
         }
+        if SFTP.parse(item.url) != nil { openRemote(item); return }
         if item.isDirectory && !item.isPackage {
             go(to: item.url)
         } else if Archives.isArchive(item.url) {
@@ -911,23 +941,6 @@ final class Explorer: ObservableObject {
             return
         }
         runExtraction(item.url, entries: [], to: Archives.extractionFolder(for: item.url))
-    }
-
-    private func runExtraction(_ archive: URL, entries: [String], to destination: URL) {
-        flash(tr("Extracting %@", archive.lastPathComponent))
-        DispatchQueue.global(qos: .userInitiated).async {
-            let error = Archives.extract(archive, entries: entries, to: destination)
-            DispatchQueue.main.async {
-                if let error {
-                    self.sheet = .error(tr("Could not extract the archive.\n%@", error))
-                } else {
-                    self.flash(tr("Extracted to %@", destination.lastPathComponent))
-                    if self.currentDirectory == destination.deletingLastPathComponent() {
-                        self.reload()
-                    }
-                }
-            }
-        }
     }
 
     func openSelection() {
@@ -968,6 +981,29 @@ final class Explorer: ObservableObject {
         tabs.remove(at: idx)
         if idx < active { active -= 1 } else { active = min(active, tabs.count - 1) }
         reload()
+    }
+
+    /// Closes every tab but one, or only those to its right.
+    func closeOtherTabs(than i: Int, rightOnly: Bool = false) {
+        guard tabs.indices.contains(i) else { return }
+        let keep = tabs[i].id
+        for t in tabs.enumerated().reversed() where t.element.id != keep && (!rightOnly || t.offset > i) {
+            closedTabs.append(t.element)
+        }
+        closedTabs = Array(closedTabs.suffix(10))
+        tabs = tabs.enumerated().filter { $0.element.id == keep || (rightOnly && $0.offset < i) }.map(\.element)
+        active = rightOnly ? min(active, tabs.count - 1) : 0
+        reload()
+    }
+
+    func moveTab(from: Int, to: Int) {
+        guard from != to, tabs.indices.contains(from), tabs.indices.contains(to) else { return }
+        let current = tabs[active].id
+        var next = tabs
+        next.insert(next.remove(at: from), at: to)
+        // Both change together: `active` must never point at another tab.
+        tabs = next
+        active = next.firstIndex { $0.id == current } ?? active
     }
 
     func nextTab() { active = (active + 1) % tabs.count; reload() }
@@ -1024,7 +1060,7 @@ final class Explorer: ObservableObject {
     /// The flat on-screen order: respects grouping and collapsed groups.
     /// Identical to `tab.items` when grouping is off.
     var visibleItems: [FileItem] {
-        guard Prefs.shared.groupBy != "(None)" else { return tab.items }
+        guard groupBy != "(None)" else { return tab.items }
         return displayGroups.flatMap { collapsedGroups.contains($0.title) ? [] : $0.items }
     }
 
@@ -1104,6 +1140,8 @@ final class Explorer: ObservableObject {
     }
 
     func cutSelection() {
+        // Moving off a server would mean deleting there: copy, then delete.
+        guard remote == nil else { NSSound.beep(); return }
         let sel = selectedItems
         guard !sel.isEmpty else { return }
         Clipboard.cut(sel.map(\.url))
@@ -1111,7 +1149,7 @@ final class Explorer: ObservableObject {
     }
 
     func paste() {
-        guard let dir = currentDirectory else { NSSound.beep(); return }
+        guard let dir = transferTarget else { NSSound.beep(); return }
         let urls = Clipboard.urls
         guard !urls.isEmpty else { NSSound.beep(); return }
         let cutting = Clipboard.isCut
@@ -1127,6 +1165,11 @@ final class Explorer: ObservableObject {
     /// the undo stack once it lands.
     func transfer(kind: TransferJob.Kind, sources: [URL], to destination: URL,
                   onSettled: ((Bool) -> Void)? = nil) {
+        // To or from a server it is always a copy: a move would have to delete
+        // the originals on the strength of what the other side reported.
+        if let target = SFTP.parse(destination) { upload(sources, to: target); return }
+        let remote = sources.filter { SFTP.parse($0) != nil }
+        if !remote.isEmpty { download(remote, to: destination); return }
         resolveConflicts(kind: kind, sources: sources, in: destination) { [weak self] policy, decisions in
             self?.runTransfer(kind: kind, sources: sources, to: destination,
                               conflict: policy, decisions: decisions, onSettled: onSettled)
@@ -1173,6 +1216,12 @@ final class Explorer: ObservableObject {
 
     func copyPath() {
         let sel = selectedItems
+        if remote != nil {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(sel.isEmpty ? addressPath : sel.compactMap { SFTP.parse($0.url)?.path }.joined(separator: "\n"), forType: .string)
+            flash(tr("Path copied"))
+            return
+        }
         let paths = sel.isEmpty ? [currentDirectory?.path].compactMap { $0 } : sel.map { "\"\($0.url.path)\"" }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(paths.joined(separator: " "), forType: .string)
@@ -1184,7 +1233,7 @@ final class Explorer: ObservableObject {
     func deleteSelection(permanent: Bool) {
         let sel = selectedItems
         guard !sel.isEmpty else { NSSound.beep(); return }
-        if permanent {
+        if permanent || remote != nil {   // a server has no Recycle Bin
             sheet = .confirmDelete(sel, permanent: true)
         } else {
             performDelete(sel, permanent: false)
@@ -1193,6 +1242,7 @@ final class Explorer: ObservableObject {
 
     func performDelete(_ items: [FileItem], permanent: Bool) {
         tab.selection = []
+        if remote != nil { onServer { try SFTP.delete($0, items) }; return }
         let urls = items.map(\.url)
         // Trash/remove calls on a sleeping SMB/NAS mount block in-kernel until
         // the client times out: run the destructive part off the main thread
@@ -1325,6 +1375,13 @@ final class Explorer: ObservableObject {
         if !prefs.showExtensions && !item.ext.isEmpty && (trimmed as NSString).pathExtension.isEmpty {
             final = "\(trimmed).\(item.ext)"
         }
+        if let at = SFTP.parse(item.url) {
+            guard Ops.isValidName(final) else { sheet = .error(tr("The file name you specified is not valid or too long.")); return }
+            // -l: the default one silently replaces a file that has that name.
+            let to = SFTP.join((at.path as NSString).deletingLastPathComponent, final)
+            onServer({ try SFTP.run($0, ["rename -l \(SFTP.quote(at.path)) \(SFTP.quote(to))"]) }) { self.reveal(SFTP.url(at.server, to).path) }
+            return
+        }
         mutate(url: item.url, { try Ops.rename(item.url, to: final) },
                invalidMessage: tr("The file name you specified is not valid or too long.")) { dest in
             self.push(.rename(from: item.url, to: dest))
@@ -1334,6 +1391,13 @@ final class Explorer: ObservableObject {
     }
 
     func newFolder() {
+        if let remote {
+            let name = SFTP.freeName(tr("New folder"), taken: []).replacingOccurrences(of: " (2)", with: "")
+            let free = tab.items.contains { $0.name == name } ? SFTP.freeName(name, taken: Set(tab.items.map(\.name))) : name
+            let path = SFTP.join(remote.path, free)
+            onServer({ try SFTP.run($0, ["mkdir " + SFTP.quote(path)]) }) { self.reveal(SFTP.url(remote.server, path).path) }
+            return
+        }
         guard let dir = currentDirectory else { NSSound.beep(); return }
         mutate(url: dir, { try Ops.newFolder(in: dir) }) { url in
             self.push(.create(url: url))
@@ -1341,6 +1405,20 @@ final class Explorer: ObservableObject {
             self.tab.selection = [url.path]
             self.tab.editing = url.path
             self.tab.scrollTarget = url.path
+        }
+    }
+
+    func newFile(from template: URL) {
+        guard let dir = currentDirectory else { NSSound.beep(); return }
+        mutate(url: dir, {
+            let dest = Ops.uniqueURL(for: template.lastPathComponent, in: dir, copySuffix: false)
+            try Ops.fm.copyItem(at: template, to: dest)
+            return dest
+        }) { url in
+            self.push(.create(url: url))
+            self.reload()
+            self.tab.selection = [url.path]
+            self.tab.editing = url.path
         }
     }
 
@@ -1361,28 +1439,17 @@ final class Explorer: ObservableObject {
         flash(trp(renames.count, "Renamed %@ item", "Renamed %@ items"))
     }
 
+    /// A plain zip next to the files, no questions asked.
     func zipSelection() {
         guard let dir = currentDirectory else { return }
-        let sel = selectedItems
-        guard !sel.isEmpty else { return }
-        let urls = sel.map(\.url)
-        // Zipping a big folder runs the system's zip to completion, so it
-        // belongs on the queue, not on the main thread.
-        flash(trp(sel.count, "Zipping %@ item", "Zipping %@ items"))
-        DispatchQueue.global(qos: .userInitiated).async {
-            let created = Ops.zip(urls, in: dir)
-            DispatchQueue.main.async {
-                if let created {
-                    self.reload()
-                    self.flash(tr("Created %@", created.lastPathComponent))
-                } else {
-                    self.sheet = .error(tr("Could not create the zip archive."))
-                }
-            }
-        }
+        let urls = selectedItems.map(\.url)
+        guard !urls.isEmpty else { return }
+        compress(urls, to: Ops.uniqueURL(for: Archives.suggestedName(urls) + ".zip", in: dir, copySuffix: false),
+                 format: .zip, level: .normal, password: "")
     }
 
     func showProperties() {
+        guard remote == nil else { NSSound.beep(); return }
         let sel = selectedItems
         if sel.isEmpty, let dir = currentDirectory, let item = Loader.item(at: dir) {
             sheet = .properties([item])
@@ -1451,56 +1518,6 @@ final class Explorer: ObservableObject {
         reload()
     }
 
-    // MARK: Search
-
-    func updateSearch(_ text: String) {
-        tab.search = text
-        searchWork?.cancel()
-        guard !text.isEmpty else {
-            tab.searching = false
-            reload()
-            return
-        }
-        let root = currentDirectory ?? Places.home
-        let showHidden = prefs.showHidden
-        let key = prefs.sortKey, asc = prefs.sortAscending
-        let work = DispatchWorkItem { [weak self] in
-            var found: [FileItem] = []
-            let needle = text.lowercased()
-            let e = FileManager.default.enumerator(
-                at: root, includingPropertiesForKeys: Loader.keys,
-                options: showHidden ? [] : [.skipsHiddenFiles],
-                errorHandler: { _, _ in true })
-            var scanned = 0
-            while let u = e?.nextObject() as? URL {
-                scanned += 1
-                if scanned > 40000 { break }
-                if u.lastPathComponent.lowercased().contains(needle),
-                   let item = Loader.item(at: u) {
-                    found.append(item)
-                    if found.count >= 1000 { break }
-                }
-            }
-            // Spotlight adds what a name walk cannot: matches inside the
-            // files, and names beyond the scan cap.
-            var seen = Set(found.map(\.id))
-            for u in Spotlight.find(text, in: root) where found.count < 1000 && !seen.contains(u.path) {
-                if !showHidden && u.path.dropFirst(root.path.count).contains("/.") { continue }
-                if let item = Loader.item(at: u) { found.append(item); seen.insert(item.id) }
-            }
-            let sorted = Loader.sort(found, by: key, ascending: asc)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                guard self.tab.search == text else { return }
-                self.tab.searching = true
-                self.tab.items = sorted
-                self.tab.selection = []
-            }
-        }
-        searchWork = work
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.35, execute: work)
-    }
-
     // MARK: Status
 
     func flash(_ message: String) {
@@ -1512,6 +1529,7 @@ final class Explorer: ObservableObject {
 
     var statusText: String {
         if let m = statusMessage { return m }
+        if searchRunning { return tr("Searching…") + " " + trp(tab.items.count, "%@ item", "%@ items") }
         var n = tab.items.count
         if case .home = tab.location { n = Places.quickAccess.count + recentFiles.count }
         let count = trp(n, "%@ item", "%@ items")
@@ -1545,6 +1563,14 @@ final class Explorer: ObservableObject {
             return [Crumb(title: tr("Network"), location: .network, icon: .network),
                     Crumb(title: tab.location.title, location: tab.location, icon: .network)]
         case .recycleBin: return [Crumb(title: tr("Recycle Bin"), location: .recycleBin, icon: .recycleBin)]
+        case .sftp(let server, let path):
+            var crumbs = [Crumb(title: server, location: .sftp(server, "/"), icon: .network)]
+            var sofar = ""
+            for part in path.split(separator: "/") {
+                sofar += "/" + part
+                crumbs.append(Crumb(title: String(part), location: .sftp(server, sofar), icon: nil))
+            }
+            return crumbs
         case .archive(let archive, let inner):
             var crumbs = folderCrumbs(archive.deletingLastPathComponent())
             crumbs.append(Crumb(title: archive.lastPathComponent,
@@ -1577,12 +1603,13 @@ final class Explorer: ObservableObject {
     }
 
     var addressPath: String {
-        currentDirectory?.path ?? tab.location.title
+        currentDirectory?.path ?? remote.map { SFTP.address($0.server, $0.path) } ?? tab.location.title
     }
 
     func navigateToTypedPath(_ raw: String) {
         var text = raw.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return }
+        if let server = SFTP.location(from: text) { RemoteServers.remember(text); go(to: server); return }
         if text.hasPrefix("~") {
             text = Places.home.path + String(text.dropFirst())
         }

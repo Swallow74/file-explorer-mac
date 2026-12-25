@@ -90,7 +90,7 @@ enum Archives {
     }
 
     private static func bsdtarList(_ archive: URL) -> [ArchiveEntry] {
-        let output = run(["/usr/bin/bsdtar", "-tvf", archive.path]).output
+        let output = Subprocess.run(["/usr/bin/bsdtar", "-tvf", archive.path]).output
         return output.split(separator: "\n").compactMap { parse(String($0)) }
     }
 
@@ -105,7 +105,7 @@ enum Archives {
     /// the JSON on stdout stays parseable.
     private static func unarList(_ archive: URL) -> [ArchiveEntry] {
         guard let lsar = helper("lsar") else { return [] }
-        let out = run([lsar.path, "-ja", "-nr", archive.path], mergeError: false).output
+        let out = Subprocess.run([lsar.path, "-ja", "-nr", archive.path], mergeError: false).output
         guard let data = out.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let contents = root["lsarContents"] as? [[String: Any]] else { return [] }
@@ -127,49 +127,14 @@ enum Archives {
         return entries
     }
 
-    /// `-rw-r--r--  0 user group  1234 Aug 20 00:15 path/to/file`
     private static func parse(_ line: String) -> ArchiveEntry? {
-        let parts = line.split(separator: " ", omittingEmptySubsequences: true)
-        guard parts.count >= 9 else { return nil }
-        let permissions = String(parts[0])
-        guard let size = Int64(parts[4]) else { return nil }
-
-        // The name starts after the three date fields, and may contain spaces.
-        var name = parts[8...].joined(separator: " ")
-        if let arrow = name.range(of: " -> ") { name = String(name[..<arrow.lowerBound]) }
-        name = name.trimmingCharacters(in: .whitespaces)
+        guard let e = Listing.parse(line) else { return nil }
+        var name = e.name
         if name.hasPrefix("./") { name.removeFirst(2) }
-        let isDirectory = permissions.hasPrefix("d") || name.hasSuffix("/")
+        let isDirectory = e.kind == "d" || name.hasSuffix("/")
         if name.hasSuffix("/") { name.removeLast() }
         guard !name.isEmpty else { return nil }
-
-        let stamp = "\(parts[5]) \(parts[6]) \(parts[7])"
-        return ArchiveEntry(path: name, size: size,
-                            modified: date(from: stamp), isDirectory: isDirectory)
-    }
-
-    private static let listingDate: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "MMM d HH:mm"
-        return f
-    }()
-
-    private static let listingYear: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "MMM d yyyy"
-        return f
-    }()
-
-    private static func date(from text: String) -> Date {
-        if let parsed = listingYear.date(from: text) { return parsed }
-        guard let parsed = listingDate.date(from: text) else { return .distantPast }
-        // The listing omits the year for recent entries, so graft this one on.
-        let calendar = Calendar.current
-        var components = calendar.dateComponents([.month, .day, .hour, .minute], from: parsed)
-        components.year = calendar.component(.year, from: Date())
-        return calendar.date(from: components) ?? parsed
+        return ArchiveEntry(path: name, size: e.size, modified: e.modified, isDirectory: isDirectory)
     }
 
     /// The immediate children of a path inside the archive.
@@ -210,20 +175,44 @@ enum Archives {
     /// Extracts whole entries, or the entire archive when `entries` is empty.
     @discardableResult
     static func extract(_ archive: URL, entries: [String], to destination: URL) -> String? {
-        try? FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-        if prefersUnar(archive) { return unarExtract(archive, entries: entries, to: destination) }
-        let error = bsdtarExtract(archive, entries: entries, to: destination)
+        do { try unpack(archive, entries: entries, to: destination); return nil } catch { return error.localizedDescription }
+    }
+
+    /// `onItem` hears the name of each member as it comes out.
+    static func unpack(_ archive: URL, entries: [String], to destination: URL, password: String? = nil,
+                       isCancelled: @escaping () -> Bool = { false }, onItem: ((String) -> Void)? = nil) throws {
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let step: Step = (password, isCancelled, onItem)
+        var problem: String?
+        if !prefersUnar(archive) {
+            problem = bsdtarExtract(archive, entries: entries, to: destination, step)
+            if problem == nil { return }
+        }
         // The destination is always a fresh folder, so a second pass over a
         // half-extracted one only overwrites what the first pass wrote.
-        if error != nil, hasUnar, unarExtract(archive, entries: entries, to: destination) == nil { return nil }
-        return error
+        if !isCancelled(), prefersUnar(archive) || hasUnar {
+            let second = unarExtract(archive, entries: entries, to: destination, step)
+            if second == nil { return }
+            problem = second
+        }
+        if isCancelled() { throw TransferRun.Halt.cancelled }
+        let text = problem ?? ""
+        if text.localizedCaseInsensitiveContains("passphrase") || text.localizedCaseInsensitiveContains("password") {
+            throw ArchiveError.passwordNeeded
+        }
+        throw ArchiveError.failed(text)
     }
+
+    private typealias Step = (password: String?, isCancelled: () -> Bool, onItem: ((String) -> Void)?)
 
     /// unar picks members by the indexes lsar printed, so a name never has to
     /// survive its wildcard matching; a folder stands for everything under it.
-    private static func unarExtract(_ archive: URL, entries: [String], to destination: URL) -> String? {
+    private static func unarExtract(_ archive: URL, entries: [String], to destination: URL, _ step: Step) -> String? {
         guard let unar = helper("unar") else { return tr("Error: %@", archive.lastPathComponent) }
-        var arguments = [unar.path, "-q", "-D", "-f", "-nr", "-o", destination.path]
+        var arguments = [unar.path, "-D", "-f", "-nr", "-o", destination.path]
+        // chisle: on the command line, where this user's own processes can see
+        // it; unar takes a password no other way.
+        if let password = step.password { arguments += ["-p", password] }
         if !entries.isEmpty {
             var indexes = Set<Int>()
             for member in unarList(archive) {
@@ -237,12 +226,16 @@ enum Archives {
         } else {
             arguments.append(archive.path)
         }
-        let result = run(arguments)
+        let result = Subprocess.run(arguments, isCancelled: step.isCancelled) { line in
+            // "  name  (123 B)... OK."
+            guard line.hasPrefix("  "), let end = line.range(of: "  (") else { return }
+            step.onItem?((line[..<end.lowerBound].trimmingCharacters(in: .whitespaces) as NSString).lastPathComponent)
+        }
         return result.status != 0 ? result.output : nil
     }
 
-    private static func bsdtarExtract(_ archive: URL, entries: [String], to destination: URL) -> String? {
-        var arguments = ["/usr/bin/bsdtar", "-x", "-f", archive.path, "-C", destination.path]
+    private static func bsdtarExtract(_ archive: URL, entries: [String], to destination: URL, _ step: Step) -> String? {
+        var arguments = ["/usr/bin/bsdtar", "-xv", "-f", archive.path, "-C", destination.path]
         if !entries.isEmpty {
             // Entry names come out of the archive, so they are untrusted: `--`
             // stops one that starts with a dash from becoming a bsdtar option
@@ -252,7 +245,9 @@ enum Archives {
             arguments.append("--")
             arguments += entries.map(literalPattern)
         }
-        let result = run(arguments)
+        let result = Subprocess.run(arguments, input: step.password, isCancelled: step.isCancelled) { line in
+            if line.hasPrefix("x ") { step.onItem?((String(line.dropFirst(2)) as NSString).lastPathComponent) }
+        }
         // The exit status, not the wording: an entry named "Error_report.txt"
         // would doom a contains("Error") check, and out-of-space failures do
         // not always print the word.
@@ -294,21 +289,5 @@ enum Archives {
             name.removeSubrange(part)
         }
         return Ops.uniqueURL(for: name, in: archive.deletingLastPathComponent(), copySuffix: false)
-    }
-
-    @discardableResult
-    private static func run(_ arguments: [String], mergeError: Bool = true) -> (status: Int32, output: String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: arguments[0])
-        process.arguments = Array(arguments.dropFirst())
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = mergeError ? pipe : FileHandle.nullDevice
-        do { try process.run() } catch {
-            return (1, tr("Error: %@", error.localizedDescription))
-        }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return (process.terminationStatus, String(data: data, encoding: .utf8) ?? "")
     }
 }

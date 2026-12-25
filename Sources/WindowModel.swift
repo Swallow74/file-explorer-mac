@@ -101,10 +101,10 @@ final class WindowModel: ObservableObject {
 
     // MARK: Cross-pane transfers
 
-    var otherDirectory: URL? { other?.currentDirectory }
+    var otherDirectory: URL? { other?.transferTarget }
 
     func sendSelection(kind: TransferJob.Kind) {
-        guard let destination = otherDirectory else { NSSound.beep(); return }
+        guard let destination = other?.transferTarget else { NSSound.beep(); return }
         let sources = active.selectedItems.map(\.url)
         guard !sources.isEmpty else { NSSound.beep(); return }
         active.transfer(kind: kind, sources: sources, to: destination)
