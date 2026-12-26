@@ -279,7 +279,8 @@ enum Command: String, Codable, CaseIterable {
 // MARK: - Folder appearance overrides
 
 struct FolderStyle: Codable, Hashable {
-    /// Colour of folders with no tint of their own; also a swatch in the palette.
+    /// The one azure of every place, folder and custom icon with no tint of its own;
+    /// also the first swatch of the palette.
     static let defaultTint = "4CC2FF"
 
     /// Icon.rawValue, or "folder" for the standard Windows folder.

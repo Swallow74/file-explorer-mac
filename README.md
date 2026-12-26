@@ -50,7 +50,7 @@ So I built it. No Electron, no dependencies, no package manager. One `swiftc` in
 The most important additions of the latest releases; the full list is in [Changes in this fork](#changes-in-this-fork).
 
 - **A switched-off NAS no longer blocks the app.** With a share still mounted and its server gone, Home, the sidebar, This PC and the launch itself used to hang for minutes. Now only the tab on that share waits, says after 30 seconds that it is not available, and recovers on its own.
-- **Azure folders.** The standard folder now has the azure of the *Change icon* palette, so default and customised folders match; the yellow is still in the palette.
+- **One azure everywhere.** The default blue places (Desktop, Pictures, Applications, This PC, cloud drives), the standard folder and custom icons with no colour of their own all use the azure of the *Change icon* palette, so default and customised icons match; the yellow is still in the palette.
 - **SFTP.** Browse a server at `sftp://user@host/path` and copy both ways, with the keys and aliases you already use in Terminal.
 - **New copy engine.** Permissions, tags, dates and links survive, folders merge, transfers pause and resume, and what fails is listed item by item with *Try again*.
 - **Command palette** (`Ctrl+Shift+P`), for any command, place, recent server or folder.
@@ -260,7 +260,7 @@ The gear at the right end of the command bar, also in the `...` menu, the backgr
 
 **Pinning.** Right-click any folder, in the list or the sidebar, then choose *Pin to Quick access*.
 
-**Custom folder icons.** Right-click a folder and choose *Change icon*, then pick a Fluent glyph and a colour, or tint the standard folder. Folders with no colour of their own are azure, the first swatch of the palette. It applies in the file list, the sidebar and the Home tiles.
+**Custom folder icons.** Right-click a folder and choose *Change icon*, then pick a Fluent glyph and a colour, or tint the standard folder. Folders and custom icons with no colour of their own are azure, the first swatch of the palette, and so are the default blue places in the sidebar and on Home. It applies in the file list, the sidebar and the Home tiles.
 
 <br clear="right">
 

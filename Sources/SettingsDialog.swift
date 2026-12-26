@@ -498,7 +498,8 @@ struct CustomFolderIcon: View {
 
     var body: some View {
         if let icon = style.iconCase {
-            Glyph(icon: icon, size: size, color: style.color ?? Win.accent, weight: 1.25, twoTone: false)
+            Glyph(icon: icon, size: size, color: style.color ?? Color(hex: FolderStyle.defaultTint),
+                  weight: 1.25, twoTone: false)
         } else if let color = style.color {
             TintedFolderIcon(size: size, color: color)
         } else {

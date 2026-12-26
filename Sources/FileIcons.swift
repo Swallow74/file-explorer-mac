@@ -346,7 +346,7 @@ struct PlaceIcon: View {
 
     private var tint: Color {
         switch place.accent {
-        case .blue:   return Color(red: 0.25, green: 0.55, blue: 0.90)
+        case .blue:   return Color(hex: FolderStyle.defaultTint)
         case .green:  return Color(red: 0.24, green: 0.66, blue: 0.36)
         case .teal:   return Color(red: 0.20, green: 0.60, blue: 0.65)
         case .purple: return Color(red: 0.55, green: 0.36, blue: 0.83)
