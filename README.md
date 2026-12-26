@@ -50,7 +50,7 @@ So I built it. No Electron, no dependencies, no package manager. One `swiftc` in
 The most important additions of the latest releases; the full list is in [Changes in this fork](#changes-in-this-fork).
 
 - **A switched-off NAS no longer blocks the app.** With a share still mounted and its server gone, Home, the sidebar, This PC and the launch itself used to hang for minutes. Now only the tab on that share waits, says after 30 seconds that it is not available, and recovers on its own.
-- **One azure everywhere.** The default blue places (Desktop, Pictures, Applications, This PC, cloud drives), the standard folder and custom icons with no colour of their own all use the azure of the *Change icon* palette, so default and customised icons match; the yellow is still in the palette.
+- **One azure for the favourites.** The default blue places (Desktop, Pictures, Applications, This PC, cloud drives) and custom icons with no colour of their own all use the azure of the *Change icon* palette, so the default favourites match the ones you customise. Folders stay Windows' yellow.
 - **SFTP.** Browse a server at `sftp://user@host/path` and copy both ways, with the keys and aliases you already use in Terminal.
 - **New copy engine.** Permissions, tags, dates and links survive, folders merge, transfers pause and resume, and what fails is listed item by item with *Try again*.
 - **Command palette** (`Ctrl+Shift+P`), for any command, place, recent server or folder.
@@ -260,7 +260,7 @@ The gear at the right end of the command bar, also in the `...` menu, the backgr
 
 **Pinning.** Right-click any folder, in the list or the sidebar, then choose *Pin to Quick access*.
 
-**Custom folder icons.** Right-click a folder and choose *Change icon*, then pick a Fluent glyph and a colour, or tint the standard folder. Folders and custom icons with no colour of their own are azure, the first swatch of the palette, and so are the default blue places in the sidebar and on Home. It applies in the file list, the sidebar and the Home tiles.
+**Custom folder icons.** Right-click a folder and choose *Change icon*, then pick a Fluent glyph and a colour, or tint the standard folder. Glyphs with no colour of their own take the azure of the palette, the same as the default blue places in the sidebar and on Home; the standard folder is yellow. It applies in the file list, the sidebar and the Home tiles.
 
 <br clear="right">
 
@@ -402,7 +402,6 @@ Development helpers: `WINEXP_START=<path>` opens at a folder (or an `sftp://` ad
 - **Drives.** The boot volume is labelled `Local Disk (C:)`, other locally mounted volumes appear under This PC by their own names, and network-mounted volumes appear only under Network.
 - **Quick access starts with Applications too.** Windows has no `/Applications`; the Mac does, so it is pinned in the sidebar next to the six Windows defaults, with a glyph of its own.
 - **The favourites can be reordered.** The Finder's sidebar list is fixed; here you drag a Quick access entry onto another one, or use *Move up* / *Move down*, and the order is remembered.
-- **Folders are azure**, not Windows' yellow: the default is a colour of the *Change icon* palette, where the yellow is still one click away.
 - **"Account disconnected"** reports what is actually on the Mac. It reads *iCloud Drive* or *OneDrive* when either is present, and *Account disconnected* when neither is.
 - **Views are per folder**, as in Windows, but one switch in Settings makes them the same everywhere.
 - **Files on a server are not local files**: no Recycle Bin, no undo and no thumbnails there, and a file opened from a server is a copy — save it and upload it to change the original.
