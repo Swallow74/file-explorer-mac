@@ -11,7 +11,7 @@ Same layout, same Fluent iconography, same keyboard shortcuts, driving the real 
 [![Platform](https://img.shields.io/badge/platform-macOS%2014%2B-000000?style=flat-square&logo=apple)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-6-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
 [![Dependencies](https://img.shields.io/badge/dependencies-none-4CC2FF?style=flat-square)](#build)
-[![Tests](https://img.shields.io/badge/tests-293%20passing-6CCB5F?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-296%20passing-6CCB5F?style=flat-square)](#tests)
 [![Build](https://github.com/Swallow74/file-explorer-mac/actions/workflows/release.yml/badge.svg)](https://github.com/Swallow74/file-explorer-mac/actions/workflows/release.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-lightgrey?style=flat-square)](LICENSE)
 
@@ -86,7 +86,7 @@ Everything below is optional. Turn a feature off and the app is still the Explor
 
 **Command palette** (`Ctrl+Shift+P`). Type a few letters of any command, place, recent server or folder and press `Enter`.
 
-**Search.** The box searches the folder and everything below it, showing results as they come. Besides plain words it understands `kind:image,video`, `ext:pdf,docx`, `size:>10mb`, `size:1mb..5mb`, `date:today`, `date:7d`, `date:2026-03`, `created:>2026`, `tag:red`, `content:"text"`, `regex:^IMG_`, wildcards (`*.jpg`), quotes and `-` to exclude. The arrow in the box offers the common filters, and *Save this search* keeps one in the sidebar.
+**Search.** The box searches the folder and everything below it, showing results as they come; folders linked from directly inside it are searched too. From *Home* and *This PC* it covers every local drive. Spotlight's index is asked first, so on indexed drives matches appear at once while the full scan goes on; network shares met on the way are scanned last, and only when searching from a folder. Besides plain words it understands `kind:image,video`, `ext:pdf,docx`, `size:>10mb`, `size:1mb..5mb`, `date:today`, `date:7d`, `date:2026-03`, `created:>2026`, `tag:red`, `content:"text"`, `regex:^IMG_`, wildcards (`*.jpg`), quotes and `-` to exclude. The arrow in the box offers the common filters, and *Save this search* keeps one in the sidebar.
 
 **Preview pane** (`Alt+P`). A live Quick Look preview — pages of a PDF, playing video, scrolling text — in a resizable pane, with dimensions, camera, exposure, duration, codec and the like underneath.
 
@@ -381,7 +381,7 @@ Two decisions worth calling out:
 WINEXP_SELFTEST=1 "build/File Explorer.app/Contents/MacOS/FileExplorer"
 ```
 
-Creates a scratch folder and drives the **real** key handler and file operations through copy, cut, paste, undo, rename (including the second-click rename), delete, restore, navigation, tabs, view modes, type-ahead, sorting, grouping and section folding, search, shortcut re-mapping, pinning and the Quick access order (including the payload of a sidebar drag), folder icons, right-click routing and the safety of archive extraction against crafted entry names. the language layer (every shipped language loads, keeps its placeholders and plural forms) checksums, pattern masks, the duplicate finder and image conversion, and the flat listing, the disk-usage tree and its treemap, and a throwaway local SSH server for SFTP, password-protected archives, the search language, the copy engine (merges, metadata, cancellation), and **288 checks** in all. The suite is deterministic: it never depends on the order background transfers land in.
+Creates a scratch folder and drives the **real** key handler and file operations through copy, cut, paste, undo, rename (including the second-click rename), delete, restore, navigation, tabs, view modes, type-ahead, sorting, grouping and section folding, search, shortcut re-mapping, pinning and the Quick access order (including the payload of a sidebar drag), folder icons, right-click routing and the safety of archive extraction against crafted entry names. the language layer (every shipped language loads, keeps its placeholders and plural forms) checksums, pattern masks, the duplicate finder and image conversion, and the flat listing, the disk-usage tree and its treemap, and a throwaway local SSH server for SFTP, password-protected archives, the search language, the copy engine (merges, metadata, cancellation), and **296 checks** in all. The suite is deterministic: it never depends on the order background transfers land in.
 
 The suite runs **locally**, before a commit reaches GitHub:
 
@@ -393,7 +393,7 @@ A pre-push hook runs the same gate on every push to `main` (36 seconds, no queue
 
 GitHub Actions is kept for what it is uniquely good at: checking the **released artifact**. When a release is published, `.github/workflows/release.yml` compiles the source in a clean environment, runs the suite, then downloads the very zip the in-app updater serves and verifies its Developer ID signature, its notarization ticket and its staple, and runs the suite again **on the shipped binary**.
 
-Development helpers: `WINEXP_START=<path>` opens at a folder (or an `sftp://` address, with `WINEXP_SSH` for extra ssh options), `WINEXP_LANG=<code>` forces the interface language, `WINEXP_SNAPSHOT=<file.png>` writes a screenshot of the window, `WINEXP_SIZE=1400x900` opens at a given size, `WINEXP_TEST=menu:context|dialog:settings|dialog:checksums|duplicates|pattern|disk-usage|flat|folder-sizes|dialog:about|dual|dual-home|rename|archive|compare|marquee|drop|palette|compress|columns|preview|permissions|light|conflicts|failed|password|menu:search` opens a particular menu, dialog or layout for inspection, and `WINEXP_DEMO=<dir>` drives the scripted tour that produces the animation at the top of this page.
+Development helpers: `WINEXP_START=<path>` opens at a folder (or an `sftp://` address, with `WINEXP_SSH` for extra ssh options), `WINEXP_LANG=<code>` forces the interface language, `WINEXP_SNAPSHOT=<file.png>` writes a screenshot of the window, `WINEXP_SIZE=1400x900` opens at a given size, `WINEXP_TEST=menu:context|dialog:settings|dialog:checksums|duplicates|pattern|disk-usage|flat|folder-sizes|dialog:about|dual|dual-home|rename|archive|compare|marquee|drop|palette|compress|columns|preview|permissions|light|conflicts|failed|password|menu:search|search:<query>` opens a particular menu, dialog or layout for inspection, and `WINEXP_DEMO=<dir>` drives the scripted tour that produces the animation at the top of this page.
 
 ## Deliberate differences
 
@@ -456,6 +456,7 @@ Developed and maintained by [AlexTech](https://www.alextech.ai/), starting from 
 **Navigation and views**
 - **Columns view**, a view remembered per folder, more Details columns (created, tags, permissions…) chosen from the header menu and sized to fit with a double-click.
 - **Search language** with filters, regular expressions and content search, live results and saved searches in the sidebar.
+- **Search across drives**: from *Home* and *This PC* the search box covers every local drive instead of the home folder alone, follows linked folders, and shows Spotlight's matches first. Before, a share mounted in the home folder could keep the scan busy for so long that nothing ever came up.
 - **Command palette**, a complete macOS menu bar, windows and tabs reopened at startup.
 - **Preview pane** with live Quick Look and media details; free space in the status bar.
 - **Tabs** shrink, reorder by dragging and close with the middle button; middle-clicking a folder opens it in a new tab.
@@ -510,7 +511,7 @@ Developed and maintained by [AlexTech](https://www.alextech.ai/), starting from 
 - The interface is translated into 16 languages, with a language picker in Settings, automatic detection of the macOS language and an English fallback.
 
 **Tests**
-- The self-test suite grew from 49 to 293 checks, covering grouping, modifier capture at press time, hostile archive names, self-copy refusal and the tab and transfer paths.
+- The self-test suite grew from 49 to 296 checks, covering grouping, modifier capture at press time, hostile archive names, self-copy refusal and the tab and transfer paths.
 
 Ideas and behaviours borrowed from other open-source Mac explorers (MacXplorer, MaXplorer, MacExplorer, explorer-macos) were **reimplemented from scratch**; no code from GPL projects is included.
 

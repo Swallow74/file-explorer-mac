@@ -234,10 +234,12 @@ enum TrashLog {
 // MARK: - Spotlight
 
 enum Spotlight {
+    enum Field { case name, text }
+
     /// Files under `root` whose name or text content contains `text`, from
     /// the system index. Empty on network volumes and wherever Spotlight has
     /// no index; blocking, so call it off the main thread.
-    static func find(_ text: String, in root: URL, limit: Int = 1000) -> [URL] {
+    static func find(_ text: String, _ field: Field, in root: URL, limit: Int = 1000) -> [URL] {
         // Short needles match half the disk: leave those to the name walk.
         guard text.count >= 3, !Loader.isRemote(root) else { return [] }
         let needle = text.replacingOccurrences(of: "\\", with: "\\\\")
@@ -245,7 +247,7 @@ enum Spotlight {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
         p.arguments = ["-onlyin", root.path,
-                       "kMDItemFSName == \"*\(needle)*\"cd || kMDItemTextContent == \"\(needle)*\"cd"]
+                       field == .name ? "kMDItemFSName == \"*\(needle)*\"cd" : "kMDItemTextContent == \"\(needle)*\"cd"]
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice

@@ -191,7 +191,8 @@ extension Explorer {
         }
         let query = SearchQuery(text)
         guard !query.isEmpty else { return }
-        let root = currentDirectory ?? Places.home, remote = remote
+        let everywhere = tab.location == .home || tab.location == .thisPC
+        let folder = everywhere ? nil : currentDirectory ?? Places.home, remote = remote
         let showHidden = Prefs.shared.showHidden
         let key = sortKey, asc = sortAscending, id = tab.id
         var work: DispatchWorkItem!
@@ -219,30 +220,47 @@ extension Explorer {
                 if !work.isCancelled { show(done: true) }
                 return
             }
-            let tags = !Loader.isRemote(root)
-            let walker = FileManager.default.enumerator(
-                at: root, includingPropertiesForKeys: Loader.keys,
-                options: showHidden ? [] : [.skipsHiddenFiles], errorHandler: { _, _ in true })
-            while !work.isCancelled, found.count < Self.searchLimit, let u = walker?.nextObject() as? URL {
-                autoreleasepool {
-                    guard let item = Loader.item(at: u, tags: tags), query.matches(item),
-                          query.contents.isEmpty || query.foundInside(item) else { return }
-                    found.append(item); seen.insert(item.id)
-                }
-                if Date().timeIntervalSince(lastShown) > 0.4 { show(done: false) }
+            func add(_ u: URL, tags: Bool, where fits: (FileItem) -> Bool) {
+                guard found.count < Self.searchLimit, !seen.contains(u.path),
+                      let item = Loader.item(at: u, tags: tags), fits(item) else { return }
+                found.append(item); seen.insert(item.id)
             }
-            // Spotlight reads inside documents a plain scan cannot.
-            for word in query.contents where !work.isCancelled {
-                for u in Spotlight.find(word, in: root) where found.count < Self.searchLimit && !seen.contains(u.path) {
-                    if !showHidden && u.path.dropFirst(root.path.count).contains("/.") { continue }
-                    if let item = Loader.item(at: u, tags: tags), query.matches(item) { found.append(item); seen.insert(item.id) }
+            let roots = Self.searchRoots(folder)
+            // Spotlight goes first: it answers at once, and reads inside
+            // documents a plain scan cannot, while walking a disk takes time.
+            func ask(_ word: String, _ field: Spotlight.Field, where fits: (FileItem) -> Bool) {
+                for root in roots where !work.isCancelled {
+                    for u in Spotlight.find(word, field, in: root) where showHidden || !u.path.dropFirst(root.path.count).contains("/.") {
+                        add(u, tags: true, where: fits)
+                    }
+                    if !found.isEmpty { show(done: false) }
                 }
             }
-            // A plain word also finds files that contain it, as in Explorer.
-            if query.contents.isEmpty, let word = query.words.first, query.words.count == 1, !work.isCancelled {
-                for u in Spotlight.find(word, in: root) where found.count < Self.searchLimit && !seen.contains(u.path) {
-                    if !showHidden && u.path.dropFirst(root.path.count).contains("/.") { continue }
-                    if let item = Loader.item(at: u, tags: tags), query.matches(item, ignoringWords: true) { found.append(item); seen.insert(item.id) }
+            for word in query.contents { ask(word, .text) { query.matches($0) } }
+            if query.contents.isEmpty, let word = query.words.first {
+                ask(word, .name) { query.matches($0) }
+                // A plain word also finds files that contain it, as in Explorer.
+                if query.words.count == 1 { ask(word, .text) { query.matches($0, ignoringWords: true) } }
+            }
+            // Shares and system volumes met on the way wait until the end, as a
+            // server may be slow or off. This PC is about local drives only.
+            let aside = Set(Mounts.table().filter { !$0.isLocal || !$0.isBrowsable }.map(\.path))
+            var queue = roots, walked = Set<String>()
+            while !work.isCancelled, found.count < Self.searchLimit, !queue.isEmpty {
+                let root = queue.removeFirst()
+                guard walked.insert(root.path).inserted else { continue }
+                let tags = !Loader.isRemote(root)
+                let walker = FileManager.default.enumerator(
+                    at: root, includingPropertiesForKeys: Loader.keys,
+                    options: showHidden ? [] : [.skipsHiddenFiles], errorHandler: { _, _ in true })
+                while !work.isCancelled, found.count < Self.searchLimit, let u = walker?.nextObject() as? URL {
+                    autoreleasepool {
+                        let later = aside.contains(u.path)
+                        if later || walked.contains(u.path) { walker?.skipDescendants() }
+                        if later, !everywhere { queue.append(u) }
+                        add(u, tags: tags && !later) { query.matches($0) && (query.contents.isEmpty || query.foundInside($0)) }
+                    }
+                    if Date().timeIntervalSince(lastShown) > 0.4 { show(done: false) }
                 }
             }
             if !work.isCancelled { show(done: true) }
@@ -253,6 +271,39 @@ extension Explorer {
     }
 
     static let searchLimit = 10_000
+
+    /// Where a search looks. A walk steps over links, so the folder comes with
+    /// its own followed, plus the folders linked from directly inside it.
+    /// Without a folder (Home, This PC): every local drive, home folder first.
+    static func searchRoots(_ folder: URL?) -> [URL] {
+        func real(_ path: String) -> String {
+            guard !Mounts.isRemote(path), let p = realpath(path, nil) else { return Mounts.resolve(path).path }
+            defer { free(p) }
+            return String(cString: p)
+        }
+        func inside(_ path: String, _ parent: String) -> Bool {
+            path == parent || path.hasPrefix(parent == "/" ? "/" : parent + "/")
+        }
+        var paths: [String]
+        if let folder {
+            let base = real(folder.path)
+            paths = [base]
+            if !Mounts.isRemote(base) {
+                for entry in Mounts.entries(of: base) where !entry.isDirectory && !entry.name.hasPrefix(".") {
+                    let link = (base as NSString).appendingPathComponent(entry.name)
+                    guard (try? FileManager.default.destinationOfSymbolicLink(atPath: link)) != nil, !Mounts.isRemote(link) else { continue }
+                    let target = real(link)
+                    var isDirectory: ObjCBool = false
+                    guard FileManager.default.fileExists(atPath: target, isDirectory: &isDirectory), isDirectory.boolValue,
+                          !paths.contains(where: { inside(target, $0) || inside($0, target) }) else { continue }
+                    paths.append(target)
+                }
+            }
+        } else {
+            paths = [real(Places.home.path)] + Loader.volumes().map(\.url.path).filter { $0 != "/" } + ["/"]
+        }
+        return paths.map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
 
     /// Adds a filter to what is typed, or takes it out again.
     func toggleSearchTerm(_ term: String) {

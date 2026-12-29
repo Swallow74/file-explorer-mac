@@ -106,6 +106,8 @@ struct ContentView: View {
         guard let spec = ProcessInfo.processInfo.environment["WINEXP_TEST"] else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             switch spec {
+            case let search where search.hasPrefix("search:"):
+                ex.updateSearch(String(search.dropFirst("search:".count)))
             case "menu:view":
                 menus.show(id: "view", anchor: CGRect(x: 400, y: 88, width: 90, height: 32),
                            entries: ContextMenus.background(ex), width: 250)

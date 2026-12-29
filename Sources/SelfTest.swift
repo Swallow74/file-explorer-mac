@@ -364,6 +364,7 @@ enum SelfTest {
         checkEngine(root: root)
         checkDialogKeys(ex: ex, root: root)
         checkSearchSyntax(root: root)
+        checkSearchRoots(root: root)
         checkArchiveJobs(root: root)
         checkFolderViews(ex: ex, root: root)
         checkCommands(ex: ex)

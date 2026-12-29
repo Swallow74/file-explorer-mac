@@ -181,6 +181,24 @@ extension SelfTest {
         }
     }
 
+    static func checkSearchRoots(root: URL) {
+        let fm = FileManager.default, base = root.appendingPathComponent("search-roots", isDirectory: true)
+        defer { try? fm.removeItem(at: base) }
+        write("x", base.appendingPathComponent("outside/deep/found.txt")); write("x", base.appendingPathComponent("here/sub/a.txt"))
+        for (link, target) in [("here/out", "../outside"), ("here/in", "sub"), ("here/up", ".."), ("here/file", "sub/a.txt"), ("here-link", "here")] {
+            try? fm.createSymbolicLink(atPath: base.path + "/" + link, withDestinationPath: target)
+        }
+        let real = realpath(base.path, nil).map { p in defer { free(p) }; return String(cString: p) } ?? base.path
+        check("a search follows a linked folder and the links right inside it, once",
+              Explorer.searchRoots(base.appendingPathComponent("here-link")).map(\.path) == [real + "/here", real + "/outside"])
+        Mounts.testVolumes = [.init(path: real + "/outside", source: "//me@nas/Share", isLocal: false, isBrowsable: true)]
+        defer { Mounts.testVolumes = [] }
+        check("a search does not follow links into a share", Explorer.searchRoots(base.appendingPathComponent("here")).map(\.path) == [real + "/here"])
+        let all = Explorer.searchRoots(nil).map(\.path)
+        check("a search from This PC covers every local drive, home first and no share",
+              all.count > 1 && all.last == "/" && Set(Loader.volumes().map(\.url.path)).isSubset(of: all) && !all.contains(real + "/outside"))
+    }
+
     static func checkArchiveJobs(root: URL) {
         let fm = FileManager.default, base = root.appendingPathComponent("archives")
         defer { try? fm.removeItem(at: base) }
