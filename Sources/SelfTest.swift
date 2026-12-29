@@ -365,6 +365,7 @@ enum SelfTest {
         checkDialogKeys(ex: ex, root: root)
         checkSearchSyntax(root: root)
         checkSearchRoots(root: root)
+        checkWalker(root: root)
         checkArchiveJobs(root: root)
         checkFolderViews(ex: ex, root: root)
         checkCommands(ex: ex)
@@ -381,7 +382,7 @@ enum SelfTest {
                   ex.tab.searching && ex.tab.items.contains { $0.name == "alpha.txt" })
 
             // The queued copy and move land after the synchronous script ends.
-            afterTransfers {
+            checkSearchArrangement(ex: ex, root: root) { afterTransfers {
                 check("the queued paste copied the file in",
                       fm.fileExists(atPath: sub.appendingPathComponent("alpha.txt").path))
                 check("the queued cut and paste moved the file",
@@ -414,7 +415,7 @@ enum SelfTest {
                     check("Ctrl+Z undoes a queued move", false)
                     tail()
                 }
-            }
+            } }
         }
     }
 

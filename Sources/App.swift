@@ -491,7 +491,7 @@ enum Keys {
         case .goMusic: ex.go(to: Places.music)
         case .goVideos: ex.go(to: Places.videos)
         case .goThisPC: ex.go(to: .thisPC)
-        case .refresh: ex.reload()
+        case .refresh: ex.refresh()
         case .back: ex.back()
         case .forward: ex.forward()
         case .up: ex.up()
@@ -508,7 +508,7 @@ enum Keys {
             }
         case .showInFinder:
             FileViewer.showInFinder(ex.selectedItems.map(\.url))
-        case .toggleHidden: prefs.showHidden.toggle(); ex.reload()
+        case .toggleHidden: prefs.showHidden.toggle(); ex.refresh()
         case .toggleExtensions: prefs.showExtensions.toggle()
         case .toggleNavPane: prefs.showNavPane.toggle()
         case .toggleDetailsPane: prefs.showDetailsPane.toggle()

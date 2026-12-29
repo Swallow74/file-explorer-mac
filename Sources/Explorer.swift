@@ -91,6 +91,8 @@ struct TabState: Identifiable {
     var lead: String? = nil
     var search: String = ""
     var searching: Bool = false
+    /// All a search has found, before the type filter; `items` is what shows.
+    var found: [FileItem] = []
     var editing: String? = nil
     var scrollTarget: String? = nil
     /// The folder shown flattened; flat view ends as soon as the tab leaves it.
@@ -534,6 +536,8 @@ final class Explorer: ObservableObject {
         let loc = tab.location
         setLayout(FolderViews.layout(for: loc))
         loadGen += 1
+        // The folder's own listing must not take the place of the results.
+        if tab.searching { waitingTab = nil; refreshResults(); measureFreeSpace(); return }
         let gen = loadGen
         // Listing an archive spawns bsdtar, which can take seconds on a large
         // archive, so it runs off the main thread. So does any folder on a
@@ -643,7 +647,7 @@ final class Explorer: ObservableObject {
     private func apply(_ raw: [FileItem], toTab id: UUID, expecting loc: Location, gen: Int,
                        issue: LoadIssue? = nil) {
         guard gen == loadGen,
-              let i = tabs.firstIndex(where: { $0.id == id }), tabs[i].location == loc else { return }
+              let i = tabs.firstIndex(where: { $0.id == id }), tabs[i].location == loc, !tabs[i].searching else { return }
         var items = raw
         if let f = filterKind { items = items.filter { Self.matchesFilter($0, f) } }
         items = Loader.sort(items, by: sortKey, ascending: sortAscending)
@@ -1403,6 +1407,7 @@ final class Explorer: ObservableObject {
         mutate(url: item.url, { try Ops.rename(item.url, to: final) },
                invalidMessage: tr("The file name you specified is not valid or too long.")) { dest in
             self.push(.rename(from: item.url, to: dest))
+            if let i = self.tab.found.firstIndex(where: { $0.id == item.id }), let renamed = Loader.folderNow(at: dest) { self.tab.found[i] = renamed }
             self.refreshTab(id: self.tab.id)
             self.tab.selection = [dest.path]
         }
@@ -1549,7 +1554,7 @@ final class Explorer: ObservableObject {
         if let m = statusMessage { return m }
         if searchRunning { return tr("Searching…") + " " + trp(tab.items.count, "%@ item", "%@ items") }
         var n = tab.items.count
-        if case .home = tab.location { n = Places.quickAccess.count + recentFiles.count }
+        if case .home = tab.location, !tab.searching { n = Places.quickAccess.count + recentFiles.count }
         let count = trp(n, "%@ item", "%@ items")
         return isFlat ? count + " · " + tr("Flat view") : count
     }

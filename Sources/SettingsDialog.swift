@@ -191,7 +191,7 @@ struct SettingsDialog: View {
             SettingsRow(title: tr("File name extensions")) { WinToggle(isOn: $prefs.showExtensions) }
             SettingsRow(title: tr("Hidden items")) {
                 WinToggle(isOn: Binding(get: { prefs.showHidden },
-                                        set: { prefs.showHidden = $0; ex.reload() }))
+                                        set: { prefs.showHidden = $0; ex.refresh() }))
             }
 
             Text("macOS").font(Win.body(12, weight: .semibold))

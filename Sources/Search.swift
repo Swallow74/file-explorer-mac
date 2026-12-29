@@ -10,8 +10,11 @@ struct SearchQuery {
         let negated: Bool
         /// A plain word, as opposed to a filter.
         var word = false
+        /// What the test reads: the name alone, what one `lstat` tells, or more.
+        var needs = Needs.all
         let test: (FileItem) -> Bool
     }
+    private enum Needs: Int { case name, stat, all }
     private var terms: [Term] = []
     /// Text to look for inside the files; all must be found.
     private(set) var contents: [String] = []
@@ -31,13 +34,14 @@ struct SearchQuery {
                 let value = parts[1]
                 // Still being typed: "size:" narrows nothing yet.
                 guard !value.isEmpty else { continue }
+                if key == "kind" { hasKind = true }
                 if key == "content" { if !negated { contents.append(value) }; continue }
-                if let test = Self.test(key, value, now: now) { terms.append(Term(negated: negated, test: test)) }
+                if let test = Self.test(key, value, now: now) { terms.append(Term(negated: negated, needs: ["ext", "regex", "kind"].contains(key) ? .name : key == "tag" ? .all : .stat, test: test)) }
                 continue
             }
             let mask = body.contains { "*?".contains($0) }
             if !negated && !mask { words.append(body) }
-            terms.append(Term(negated: negated, word: !negated && !mask) {
+            terms.append(Term(negated: negated, word: !negated && !mask, needs: .name) {
                 mask ? fnmatch(body, $0.name, FNM_CASEFOLD) == 0
                     : $0.name.range(of: body, options: [.caseInsensitive, .diacriticInsensitive]) != nil
             })
@@ -48,6 +52,25 @@ struct SearchQuery {
     func matches(_ item: FileItem, ignoringWords: Bool = false) -> Bool {
         terms.allSatisfy { (ignoringWords && $0.word) || $0.test(item) != $0.negated }
     }
+
+    /// Whether an entry met by name is worth reading in full: a tenth of the
+    /// cost, which counts when a filter has every file of a disk to go through.
+    func mayMatch(_ name: String, isDirectory: Bool, in folder: String) -> Bool {
+        func fits(_ needs: Needs, _ info: stat) -> Bool {
+            func date(_ t: timespec) -> Date { Date(timeIntervalSince1970: Double(t.tv_sec) + Double(t.tv_nsec) / 1e9) }
+            let probe = FileItem(url: Self.nowhere, name: name, isDirectory: isDirectory, isPackage: false, isHidden: false, isSymlink: false,
+                                 size: Int64(info.st_size), modified: date(info.st_mtimespec), created: date(info.st_birthtimespec),
+                                 ext: (name as NSString).pathExtension)
+            // A folder may turn out to be a package, which has another kind.
+            return terms.allSatisfy { $0.needs != needs || $0.test(probe) != $0.negated || (needs == .name && isDirectory && hasKind && !$0.word) }
+        }
+        var info = stat()
+        guard fits(.name, info) else { return false }
+        guard terms.contains(where: { $0.needs == .stat }) else { return true }
+        return lstat(folder + "/" + name, &info) == 0 && fits(.stat, info)
+    }
+    private static let nowhere = URL(fileURLWithPath: "/", isDirectory: true)
+    private var hasKind = false
 
     private static func key(_ raw: String) -> String? {
         let k = raw.lowercased()
@@ -186,54 +209,86 @@ extension Explorer {
         searchRunning = false
         guard !text.isEmpty else {
             tab.searching = false
+            tab.found = []
             reload()
             return
         }
         let query = SearchQuery(text)
         guard !query.isEmpty else { return }
         let everywhere = tab.location == .home || tab.location == .thisPC
-        let folder = everywhere ? nil : currentDirectory ?? Places.home, remote = remote
+        let folder = everywhere ? nil : currentDirectory ?? Places.home, remote = remote, network = tab.location == .network
         let showHidden = Prefs.shared.showHidden
-        let key = sortKey, asc = sortAscending, id = tab.id
+        let id = tab.id
         var work: DispatchWorkItem!
         work = DispatchWorkItem { [weak self] in
-            var found: [FileItem] = []
+            var fresh: [FileItem] = []   // found since the last update on screen
             var seen = Set<String>()
-            var lastShown = Date()
+            let lock = NSLock()   // for the two above: several threads add to them
             var first = true
             func show(done: Bool) {
-                let sorted = Loader.sort(found, by: key, ascending: asc), opening = first
+                let new = lock.withLock { defer { fresh = [] }; return fresh }, opening = first
+                guard done || !new.isEmpty else { return }
                 first = false
-                lastShown = Date()
+                func index() -> Int? {
+                    guard let self, !work.isCancelled else { return nil }
+                    return self.tabs.firstIndex { $0.id == id && $0.search == text }
+                }
+                // The order and the filter may change while the search runs, so
+                // they are asked for each time; the sorting itself stays here.
+                guard let (all, order) = DispatchQueue.main.sync(execute: { () -> ([FileItem], Arrangement)? in
+                    guard let self, let i = index() else { return nil }
+                    if opening { self.tabs[i].found = [] }
+                    self.tabs[i].found += new
+                    return (self.tabs[i].found, self.arrangement(of: i))
+                }) else { return }
+                let sorted = order.apply(all)
                 DispatchQueue.main.async {
-                    guard let self, !work.isCancelled, let i = self.tabs.firstIndex(where: { $0.id == id }),
-                          self.tabs[i].search == text else { return }
+                    guard let self, let i = index() else { return }
                     self.tabs[i].searching = true
-                    self.tabs[i].items = sorted
                     if opening { self.tabs[i].selection = [] }
+                    if self.arrangement(of: i) == order, self.tabs[i].found == all { self.tabs[i].items = sorted }
+                    else { self.arrangeResults(i) }
                     self.searchRunning = !done
                 }
             }
             // chisle: on a server only the folder on screen is searched.
             if let remote {
-                found = ((try? SFTP.list(remote.server, remote.path, showHidden: showHidden).items) ?? []).filter { query.matches($0) }
+                fresh = ((try? SFTP.list(remote.server, remote.path, showHidden: showHidden).items) ?? []).filter { query.matches($0) }
                 if !work.isCancelled { show(done: true) }
                 return
             }
-            func add(_ u: URL, tags: Bool, where fits: (FileItem) -> Bool) {
-                guard found.count < Self.searchLimit, !seen.contains(u.path),
-                      let item = Loader.item(at: u, tags: tags), fits(item) else { return }
-                found.append(item); seen.insert(item.id)
+            // Shares are searched from the inside only: one server that is slow
+            // or off would hold up everything else.
+            let mounts = Mounts.table(), shares = Set(mounts.filter { !$0.isLocal }.map(\.path))
+            let roots = network ? mounts.filter { !$0.isLocal }.map(\.url) : Self.searchRoots(folder)
+            let tags = !roots.contains(where: Loader.isRemote)
+            func full() -> Bool { lock.withLock { seen.count >= Self.searchLimit } }
+            func add(_ u: URL, where fits: (FileItem) -> Bool) {
+                guard !work.isCancelled, !full(), !lock.withLock({ seen.contains(u.path) }),
+                      let item = shares.contains(u.path) ? Loader.folder(at: u) : Loader.item(at: u, tags: tags),
+                      showHidden || !item.isHidden, fits(item) else { return }
+                lock.withLock { if seen.insert(item.id).inserted { fresh.append(item) } }
             }
-            let roots = Self.searchRoots(folder)
-            // Spotlight goes first: it answers at once, and reads inside
-            // documents a plain scan cannot, while walking a disk takes time.
+            let walker = Walker(roots: roots.map(\.path), skip: shares.union(mounts.filter { !$0.isBrowsable }.map(\.path)),
+                                showHidden: showHidden) { folder, name, isDirectory in
+                guard query.mayMatch(name, isDirectory: isDirectory, in: folder) else { return }
+                add(URL(fileURLWithPath: (folder == "/" ? "" : folder) + "/" + name, isDirectory: isDirectory)) {
+                    query.matches($0) && (query.contents.isEmpty || query.foundInside($0))
+                }
+            }
+            defer { walker.stop() }
+            // Opening every file of every drive would take hours: over the
+            // whole Mac, text is looked for in the index alone.
+            let walks = !everywhere || query.contents.isEmpty
+            if walks { walker.start() }
+            // Spotlight answers at once, and reads inside documents a plain
+            // scan cannot.
             func ask(_ word: String, _ field: Spotlight.Field, where fits: (FileItem) -> Bool) {
                 for root in roots where !work.isCancelled {
                     for u in Spotlight.find(word, field, in: root) where showHidden || !u.path.dropFirst(root.path.count).contains("/.") {
-                        add(u, tags: true, where: fits)
+                        add(u, where: fits)
                     }
-                    if !found.isEmpty { show(done: false) }
+                    show(done: false)
                 }
             }
             for word in query.contents { ask(word, .text) { query.matches($0) } }
@@ -242,27 +297,7 @@ extension Explorer {
                 // A plain word also finds files that contain it, as in Explorer.
                 if query.words.count == 1 { ask(word, .text) { query.matches($0, ignoringWords: true) } }
             }
-            // Shares and system volumes met on the way wait until the end, as a
-            // server may be slow or off. This PC is about local drives only.
-            let aside = Set(Mounts.table().filter { !$0.isLocal || !$0.isBrowsable }.map(\.path))
-            var queue = roots, walked = Set<String>()
-            while !work.isCancelled, found.count < Self.searchLimit, !queue.isEmpty {
-                let root = queue.removeFirst()
-                guard walked.insert(root.path).inserted else { continue }
-                let tags = !Loader.isRemote(root)
-                let walker = FileManager.default.enumerator(
-                    at: root, includingPropertiesForKeys: Loader.keys,
-                    options: showHidden ? [] : [.skipsHiddenFiles], errorHandler: { _, _ in true })
-                while !work.isCancelled, found.count < Self.searchLimit, let u = walker?.nextObject() as? URL {
-                    autoreleasepool {
-                        let later = aside.contains(u.path)
-                        if later || walked.contains(u.path) { walker?.skipDescendants() }
-                        if later, !everywhere { queue.append(u) }
-                        add(u, tags: tags && !later) { query.matches($0) && (query.contents.isEmpty || query.foundInside($0)) }
-                    }
-                    if Date().timeIntervalSince(lastShown) > 0.4 { show(done: false) }
-                }
-            }
+            while walks, !work.isCancelled, !full(), !walker.wait(0.3) { show(done: false) }
             if !work.isCancelled { show(done: true) }
         }
         searchWork = work
@@ -271,6 +306,48 @@ extension Explorer {
     }
 
     static let searchLimit = 10_000
+
+    /// The order and the type filter results are shown with.
+    struct Arrangement: Equatable {
+        let key: SortKey, ascending: Bool, filter: String?
+        func apply(_ items: [FileItem]) -> [FileItem] {
+            Loader.sort(filter.map { f in items.filter { Explorer.matchesFilter($0, f) } } ?? items, by: key, ascending: ascending)
+        }
+    }
+
+    private func arrangement(of i: Int) -> Arrangement {
+        let l = i == active ? layout : FolderViews.layout(for: tabs[i].location)
+        return Arrangement(key: l.sort, ascending: l.ascending, filter: filterKind)
+    }
+
+    private func arrangeResults(_ i: Int) {
+        tabs[i].items = arrangement(of: i).apply(tabs[i].found)
+        // A row filtered out must not stay selected: Delete would reach it.
+        tabs[i].selection.formIntersection(tabs[i].items.map(\.id))
+    }
+
+    /// `reload` for a tab showing results: the same ones, with the order and
+    /// filter now chosen, less what has been deleted or moved since.
+    func refreshResults() {
+        guard remote == nil else { updateSearch(tab.search); return }
+        arrangeResults(active)
+        let id = tab.id, paths = tab.found.map(\.id)
+        DispatchQueue.global(qos: .userInitiated).async {
+            var info = stat()
+            let gone = Set(paths.filter { lstat($0, &info) != 0 && errno == ENOENT })
+            guard !gone.isEmpty else { return }
+            DispatchQueue.main.async {
+                guard let i = self.tabs.firstIndex(where: { $0.id == id }), self.tabs[i].searching else { return }
+                self.tabs[i].found.removeAll { gone.contains($0.id) }
+                self.arrangeResults(i)
+            }
+        }
+    }
+
+    /// Asked for by hand, or after showing hidden items: looks again.
+    func refresh() {
+        if tab.searching { updateSearch(tab.search) } else { reload() }
+    }
 
     /// Where a search looks. A walk steps over links, so the folder comes with
     /// its own followed, plus the folders linked from directly inside it.

@@ -412,7 +412,7 @@ extension Explorer {
             out.append(MenuEntry(title: tr("Delete permanently"), icon: .delete, shortcut: shortcut(.delete)) { self.deleteSelection(permanent: true) })
         }
         out.append(.sep())
-        out.append(MenuEntry(title: tr("Refresh"), icon: .refresh, shortcut: shortcut(.refresh)) { self.reload() })
+        out.append(MenuEntry(title: tr("Refresh"), icon: .refresh, shortcut: shortcut(.refresh)) { self.refresh() })
         return out
     }
 }

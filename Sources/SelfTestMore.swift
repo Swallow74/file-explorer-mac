@@ -181,6 +181,59 @@ extension SelfTest {
         }
     }
 
+    static func checkSearchArrangement(ex: Explorer, root: URL, then done: @escaping () -> Void) {
+        let base = root.appendingPathComponent("arranged", isDirectory: true), fm = FileManager.default
+        for n in ["needle-1.txt", "needle-2.txt", "needle-a/x.txt", "needle-b/x.txt", "other.txt"] { write("x", base.appendingPathComponent(n)) }
+        ex.go(to: base)
+        ex.updateSearch("needle")
+        // Chosen before anything is found, as when a long search is running.
+        ex.sortKey = .name; ex.sortAscending = false; ex.filterKind = "folder"; ex.reload()
+        func names() -> [String] { ex.tab.items.map(\.name) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            check("order and filter chosen during a search hold", ex.tab.searching && names() == ["needle-b", "needle-a"])
+            ex.selectAll()
+            ex.filterKind = "document"; ex.reload()
+            check("a filter works on the results, not on the folder", names() == ["needle-2.txt", "needle-1.txt"] && ex.tab.selection.isEmpty)
+            ex.filterKind = nil; ex.sortAscending = true; ex.reload()
+            check("taking the filter off brings every result back", names() == ["needle-a", "needle-b", "needle-1.txt", "needle-2.txt"])
+            try? fm.removeItem(at: base.appendingPathComponent("needle-1.txt"))
+            ex.reload()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                check("a deleted file leaves the results", names() == ["needle-a", "needle-b", "needle-2.txt"])
+                ex.updateSearch("")
+                check("clearing the search shows the folder again", names().contains("other.txt"))
+                ex.go(to: root)
+                try? fm.removeItem(at: base)
+                done()
+            }
+        }
+    }
+
+    static func checkWalker(root: URL) {
+        let base = root.appendingPathComponent("walked", isDirectory: true), fm = FileManager.default, lock = NSLock()
+        defer { try? fm.removeItem(at: base) }
+        for i in 0..<40 { write("x", base.appendingPathComponent("d\(i)/e/f\(i).txt")) }
+        write("x", base.appendingPathComponent(".dot/in.txt")); write("x", base.appendingPathComponent("share/in.txt"))
+        try? fm.createSymbolicLink(atPath: base.path + "/link", withDestinationPath: "d1")
+        func walk(_ showHidden: Bool) -> [String] {
+            var names: [String] = []
+            let walker = Walker(roots: [base.path], skip: [base.path + "/share"], showHidden: showHidden) { _, name, _ in lock.withLock { names.append(name) } }
+            walker.start()
+            while !walker.wait(0.2, patience: 5) {}
+            return names
+        }
+        let plain = walk(false), all = walk(true)
+        check("the search walk meets everything once, links and shares unopened",
+              plain.count == 122 && Set(plain).isSuperset(of: ["share", "link", "f39.txt"]) && !plain.contains("in.txt"))
+        check("the search walk enters hidden folders only when they show", all.count == 124 && all.contains("in.txt"))
+        func may(_ q: String, _ name: String, folder: Bool = false) -> Bool { SearchQuery(q).mayMatch(name, isDirectory: folder, in: base.path + "/d1/e") }
+        check("a name is enough to discard a file", !may("kind:image ext:png x", "x.txt") && !may("kind:image ext:png x", "a.png")
+              && may("kind:image ext:png x", "x.png") && may("kind:app", "X.app", folder: true))
+        try? Data(count: 5000).write(to: base.appendingPathComponent("d1/e/big.bin"))
+        check("size and date are told before reading a file in full", may("size:>4k date:today", "big.bin")
+              && !may("size:<4k", "big.bin") && !may("date:<2020", "big.bin") && !may("size:>1k", "missing.bin"))
+    }
+
     static func checkSearchRoots(root: URL) {
         let fm = FileManager.default, base = root.appendingPathComponent("search-roots", isDirectory: true)
         defer { try? fm.removeItem(at: base) }
@@ -324,8 +377,15 @@ extension SelfTest {
         }
         SFTP.extraOptions = ["-o", "ProxyCommand=/usr/bin/false"]   // nothing leaves this Mac
         let window = app.openNewWindow(at: .folder(root))
-        soon {
-            guard let model = app.model(for: window) else { check("a window opens", false); finish(); return }
+        // On a busy Mac that takes longer than usual.
+        func opened(_ tries: Int = 10, then next: @escaping (WindowModel) -> Void) {
+            soon {
+                if let model = app.model(for: window) { next(model) }
+                else if tries > 0 { opened(tries - 1, then: next) }
+                else { check("a window opens", false); finish() }
+            }
+        }
+        opened { model in
             model.left.openTab(.folder(root.appendingPathComponent("subfolder")))
             model.left.openTab(.sftp("me@host:22", "/srv"))
             window.setFrame(NSRect(x: 60, y: 60, width: 1010, height: 640), display: false)

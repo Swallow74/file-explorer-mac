@@ -153,7 +153,7 @@ enum ContextMenus {
             } + [.sep(),
                  MenuEntry(title: tr("Ascending"), radio: ex.sortAscending) { ex.sortAscending = true; ex.resort() },
                  MenuEntry(title: tr("Descending"), radio: !ex.sortAscending) { ex.sortAscending = false; ex.resort() }]),
-            MenuEntry(title: tr("Refresh"), icon: .refresh, shortcut: Settings.shared.display(for: .refresh)) { ex.reload() },
+            MenuEntry(title: tr("Refresh"), icon: .refresh, shortcut: Settings.shared.display(for: .refresh)) { ex.refresh() },
         ] + (ex.tab.location == .recycleBin ? [
             MenuEntry(title: tr("Empty Recycle Bin"), icon: .recycleBin, enabled: !ex.tab.items.isEmpty) {
                 ex.selectAll()

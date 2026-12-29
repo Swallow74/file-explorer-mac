@@ -209,7 +209,7 @@ struct NavBar: View {
 
             // Refresh lives after the address bar, not with the arrows, as in Explorer.
             WinButton(tooltip: tr("Refresh (F5)"), padding: 9, height: 34) {
-                ex.reload()
+                ex.refresh()
             } content: { Glyph(icon: .refresh, size: 16, color: Win.text) }
                 .padding(.leading, 6)
 
@@ -653,7 +653,7 @@ struct CommandBar: View {
             MenuEntry(title: tr("Folder sizes"), checked: prefs.folderSizes) { prefs.folderSizes.toggle(); ex.resort() },
             MenuEntry(title: tr("File name extensions"), checked: prefs.showExtensions) { prefs.showExtensions.toggle() },
             MenuEntry(title: tr("Hidden items"), shortcut: Settings.shared.display(for: .toggleHidden), checked: prefs.showHidden) {
-                prefs.showHidden.toggle(); ex.reload()
+                prefs.showHidden.toggle(); ex.refresh()
             },
         ]))
         return entries
